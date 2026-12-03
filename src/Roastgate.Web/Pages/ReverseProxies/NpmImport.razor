@@ -1,0 +1,135 @@
+@page "/reverse-proxies/npm-import"
+@attribute [Authorize]
+@using Roastgate.Core.Nginx.Npm
+
+<AppPageTitle Title="Import from Nginx Proxy Manager" />
+
+<div class="rg-page-header">
+    <div>
+        <MudText Typo="Typo.h4">
+            Import from Nginx Proxy Manager
+        </MudText>
+
+        <MudText Typo="Typo.body2"
+                 Color="Color.Secondary">
+            Reads the proxy hosts from <code>@Service.DatabasePath</code> and saves the selected ones as reverse proxies.
+        </MudText>
+    </div>
+
+    <div class="rg-page-actions">
+        <MudButton Variant="Variant.Outlined"
+                   Href="/reverse-proxies">
+            Back
+        </MudButton>
+
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="ImportAsync"
+                   Disabled="@(_isBusy || _selected.Count == 0)">
+            Import @_selected.Count selected
+        </MudButton>
+    </div>
+</div>
+
+<ResultAlert Result="_result"
+             Class="mb-4" />
+
+@foreach (string failure in _failures)
+{
+    <MudAlert Severity="Severity.Error"
+              Class="mb-2">
+        @failure
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error"
+              Class="mb-4">
+        The NPM database cannot be read: @_error
+    </MudAlert>
+}
+else if (_loaded && _candidates is null)
+{
+    <MudAlert Severity="Severity.Warning"
+              Class="mb-4">
+        <code>@Service.DatabasePath</code> does not exist. Mount Nginx Proxy Manager's data directory on
+        <code>/npm</code> and its letsencrypt directory on <code>/npm-letsencrypt</code> (read-only is enough), or set
+        <code>ROASTGATE_NPM_DIR</code> and <code>ROASTGATE_NPM_LETSENCRYPT_DIR</code>.
+    </MudAlert>
+}
+else
+{
+    <MudTable T="NpmImportCandidate"
+              Items="_candidates"
+              Loading="!_loaded"
+              Hover="true"
+              Dense="true"
+              Outlined="true"
+              Elevation="0"
+              Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh />
+            <MudTh>Domains</MudTh>
+            <MudTh>Upstream</MudTh>
+            <MudTh>File</MudTh>
+            <MudTh>Status</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd>
+                <MudCheckBox T="bool"
+                             Value="_selected.Contains(context)"
+                             ValueChanged="value => Toggle(context, value)"
+                             Disabled="!context.CanImport" />
+            </MudTd>
+
+            <MudTd DataLabel="Domains">
+                @string.Join(", ", context.Host.DomainNames)
+            </MudTd>
+
+            <MudTd DataLabel="Upstream">
+                <code>@context.Host.Upstream</code>
+            </MudTd>
+
+            <MudTd DataLabel="File">
+                <code>@context.FileName</code>
+            </MudTd>
+
+            <MudTd DataLabel="Status">
+                @if (context.AlreadyExists)
+                {
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Color="Color.Default">
+                        Already exists
+                    </MudChip>
+                }
+                else if (!context.Result.Succeeded)
+                {
+                    @foreach (string blocker in context.Result.Blockers)
+                    {
+                        <MudText Typo="Typo.body2"
+                                 Color="Color.Error">
+                            @blocker
+                        </MudText>
+                    }
+                }
+
+                @foreach (string note in context.Result.Notes)
+                {
+                    <MudText Typo="Typo.body2"
+                             Color="Color.Secondary">
+                        @note
+                    </MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText>
+                No proxy host in the NPM database.
+            </MudText>
+        </NoRecordsContent>
+    </MudTable>
+}

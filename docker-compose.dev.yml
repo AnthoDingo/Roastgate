@@ -36,6 +36,9 @@ services:
       - /var/www/certbot:/var/www/certbot
       - /var/log/nginx:/var/log/nginx:ro
       - roastgate-data:/data
+      # Optional: Nginx Proxy Manager's data directory, to import its proxy hosts (Reverse proxies > Import from NPM).
+      # - /path/to/npm/data:/npm:ro
+      # - /path/to/npm/letsencrypt:/npm-letsencrypt:ro
 
 volumes:
   roastgate-data:

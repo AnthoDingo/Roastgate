@@ -10,6 +10,8 @@ public sealed class RoastgateOptions
     public const string TrustForwardedHeadersVariable = "ROASTGATE_TRUST_FORWARDED_HEADERS";
     private const string GeoIpAutoUpdateVariable = "ROASTGATE_GEOIP_AUTO_UPDATE";
     private const string NginxLogDirVariable = "ROASTGATE_NGINX_LOG_DIR";
+    private const string NpmDirVariable = "ROASTGATE_NPM_DIR";
+    private const string NpmLetsEncryptDirVariable = "ROASTGATE_NPM_LETSENCRYPT_DIR";
 
     /// <summary>Directory holding <c>roastgate.db</c>.</summary>
     public string DataDirectory { get; set; } = OperatingSystem.IsWindows()
@@ -18,6 +20,12 @@ public sealed class RoastgateOptions
 
     /// <summary>Directory holding nginx log files.</summary>
     public string NginxLogDirectory { get; set; } = "/var/log/nginx";
+
+    /// <summary>Nginx Proxy Manager's data directory (holding <c>database.sqlite</c>), for the import.</summary>
+    public string NpmDirectory { get; set; } = "/npm";
+
+    /// <summary>Nginx Proxy Manager's Let's Encrypt directory, whose certificates the import copies.</summary>
+    public string NpmLetsEncryptDirectory { get; set; } = "/npm-letsencrypt";
 
     /// <summary>
     /// Path pointing to dbip-city-lite.mmdb
@@ -61,6 +69,20 @@ public sealed class RoastgateOptions
         if (!string.IsNullOrWhiteSpace(nginxLogDirectory))
         {
             options.NginxLogDirectory = nginxLogDirectory;
+        }
+
+        string? npmDirectory = Environment.GetEnvironmentVariable(NpmDirVariable);
+
+        if (!string.IsNullOrWhiteSpace(npmDirectory))
+        {
+            options.NpmDirectory = npmDirectory;
+        }
+
+        string? npmLetsEncryptDirectory = Environment.GetEnvironmentVariable(NpmLetsEncryptDirVariable);
+
+        if (!string.IsNullOrWhiteSpace(npmLetsEncryptDirectory))
+        {
+            options.NpmLetsEncryptDirectory = npmLetsEncryptDirectory;
         }
 
         string? hostExec = Environment.GetEnvironmentVariable(HostExecVariable);

@@ -9,4 +9,7 @@ public enum CertbotMode
     Host,
 
     Disabled,
+
+    /// <summary>Use Roastgate's built-in ACME client (HTTP-01 through the ACME webroot): no certbot needed.</summary>
+    Builtin,
 }

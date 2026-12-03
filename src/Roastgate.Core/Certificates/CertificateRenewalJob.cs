@@ -5,7 +5,7 @@ using Roastgate.Core.Settings;
 namespace Roastgate.Core.Certificates;
 
 /// <summary>
-/// What the background timer runs twice a day. Only the embedded certbot is renewed here: with the host's certbot,
+/// What the background timer runs twice a day. Only the embedded certbot and the built-in client are renewed here: with the host's certbot,
 /// its own timer does the job, and two renewers at once is exactly what the setup diagnostics warn about.
 /// </summary>
 public sealed class CertificateRenewalJob(
@@ -23,7 +23,7 @@ public sealed class CertificateRenewalJob(
     {
         AppSettings current = await settingsService.GetAsync(cancellationToken);
 
-        if (current.CertbotMode != CertbotMode.Embedded)
+        if (current.CertbotMode is not (CertbotMode.Embedded or CertbotMode.Builtin))
         {
             return;
         }
