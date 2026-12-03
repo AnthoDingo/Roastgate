@@ -6,7 +6,7 @@ Roastgate is in alpha and maintained on a best-effort basis: answers may take a 
 
 ## Before you start
 
-- **Found a bug?** Open a [bug report](https://github.com/ByteRoast/Roastgate/issues/new/choose). Remove any secret
+- **Found a bug?** Open a [bug report](https://github.com/Lepto-io/Roastgate/issues/new/choose). Remove any secret
   (passwords, tokens, private domains or IP addresses) from what you paste.
 - **Found a vulnerability?** Do not open an issue: follow the [security policy](SECURITY.md).
 - **Want a feature?** Open a feature request first. For anything bigger than a small fix, wait for a reply before
@@ -16,7 +16,7 @@ Roastgate is in alpha and maintained on a best-effort basis: answers may take a 
 
 | Branch | Role                                                                         |
 |--------|------------------------------------------------------------------------------|
-| `dev`  | where work happens; published as the `ghcr.io/byteroast/roastgate:dev` image |
+| `dev`  | where work happens; published as the `ghcr.io/lepto-io/roastgate:dev` image |
 | `main` | the stable branch; `dev` is merged into it for each release                  |
 
 Fork the repository, create a branch from **`dev`**, and open your pull request **against `dev`**, not `main`.

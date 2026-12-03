@@ -1,7 +1,7 @@
 # Builds the Docker image and publishes it to the GitHub Container Registry:
-#   push on dev                                  -> ghcr.io/byteroast/roastgate:dev
-#   push on main (dev merged into it)            -> ghcr.io/byteroast/roastgate:latest
-#   tag v*                                       -> ghcr.io/byteroast/roastgate:<version>
+#   push on dev                                  -> ghcr.io/lepto-io/roastgate:dev
+#   push on main (dev merged into it)            -> ghcr.io/lepto-io/roastgate:latest
+#   tag v*                                       -> ghcr.io/lepto-io/roastgate:<version>
 name: docker
 
 on:
@@ -10,7 +10,7 @@ on:
     tags: ['v*']
 
 env:
-  IMAGE: ghcr.io/byteroast/roastgate
+  IMAGE: ghcr.io/lepto-io/roastgate
 
 jobs:
   publish:
