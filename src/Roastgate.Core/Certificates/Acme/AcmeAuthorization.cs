@@ -5,7 +5,8 @@ public sealed record AcmeAuthorization(
     string Domain,
     string Status,
     IReadOnlyList<AcmeChallenge> Challenges,
-    string? Error
+    string? Error,
+    bool Wildcard = false
 )
 {
     /// <summary>The error of the failed challenge (for example "Connection refused"), clearer than the authorization's.</summary>

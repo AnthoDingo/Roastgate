@@ -51,14 +51,18 @@ public sealed partial class CertificateService(
     {
         AppSettings settings = await settingsService.GetAsync(cancellationToken);
 
-        string? problem = ValidateIssue(request, settings);
+        string? problem = ValidateIssue(
+            request,
+            settings,
+            wildcards: settings.CertbotMode == CertbotMode.Builtin && await acme.SupportsWildcardsAsync(cancellationToken)
+        );
 
         if (problem is not null)
         {
             return new CertificateOperation(false, problem);
         }
 
-        string name = (request.CertName?.Trim()).NullIfEmpty() ?? request.Domains[0].ToLowerInvariant();
+        string name = (request.CertName?.Trim()).NullIfEmpty() ?? DefaultName(request.Domains[0]);
 
         List<string> arguments =
         [
@@ -333,7 +337,15 @@ public sealed partial class CertificateService(
         }
     }
 
-    internal static string? ValidateIssue(IssueRequest request, AppSettings settings)
+    /// <summary>The first domain, lowercased; a leading *. becomes wildcard. (no * in directory names).</summary>
+    public static string DefaultName(string domain)
+    {
+        string lower = domain.ToLowerInvariant();
+
+        return lower.StartsWith("*.", StringComparison.Ordinal) ? "wildcard." + lower[2..] : lower;
+    }
+
+    internal static string? ValidateIssue(IssueRequest request, AppSettings settings, bool wildcards = false)
     {
         if (settings.CertbotMode == CertbotMode.Disabled)
         {
@@ -352,13 +364,16 @@ public sealed partial class CertificateService(
 
         foreach (string domain in request.Domains)
         {
-            if (domain.Contains('*', StringComparison.Ordinal))
+            if (domain.Contains('*', StringComparison.Ordinal) && !wildcards)
             {
                 return
-                    "Wildcard certificates need a DNS challenge, which Roastgate does not drive. Use a certificate per host name.";
+                    "Wildcard certificates need a DNS challenge: choose the built-in ACME client in the settings and add a DNS provider (Cloudflare, OVHcloud or Gandi) in Certificates > DNS providers.";
             }
 
-            if (domain.Length > 253 || !DomainPattern().IsMatch(domain))
+            // Only a leading "*." is a wildcard; any other * is refused by the pattern below.
+            string bare = domain.StartsWith("*.", StringComparison.Ordinal) ? domain[2..] : domain;
+
+            if (domain.Length > 253 || !DomainPattern().IsMatch(bare))
             {
                 return $"\"{domain}\" is not a valid public domain name.";
             }

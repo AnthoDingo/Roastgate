@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Roastgate.Core.Certificates.Acme.Dns;
 
 namespace Roastgate.Core.Certificates.Acme;
 
@@ -10,7 +11,7 @@ namespace Roastgate.Core.Certificates.Acme;
 /// already serves, and the certificates land in <c>live/&lt;name&gt;/</c> like certbot's, so the catalog and the
 /// configs see no difference. The account keys and what is needed to renew are kept in the data volume.
 /// </summary>
-public sealed partial class AcmeIssuer(RoastgateOptions options)
+public sealed partial class AcmeIssuer(RoastgateOptions options, DnsProviderStore dnsProviders)
 {
     public const string ProductionDirectory = "https://acme-v02.api.letsencrypt.org/directory";
     public const string StagingDirectory = "https://acme-staging-v02.api.letsencrypt.org/directory";
@@ -22,6 +23,15 @@ public sealed partial class AcmeIssuer(RoastgateOptions options)
     // Tokens come from the ACME server and become file names: refuse anything but base64url.
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,256}\z")]
     private static partial Regex TokenPattern();
+
+    private static readonly TimeSpan DnsPropagationTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan DnsPropagationPoll = TimeSpan.FromSeconds(5);
+
+    /// <summary>At least one DNS provider is configured: wildcard names can be validated (DNS-01).</summary>
+    public async Task<bool> SupportsWildcardsAsync(CancellationToken cancellationToken = default)
+    {
+        return (await dnsProviders.ListAsync(cancellationToken)).Count > 0;
+    }
 
     private string Root => Path.Combine(options.DataDirectory, "acme");
 
@@ -124,9 +134,13 @@ public sealed partial class AcmeIssuer(RoastgateOptions options)
         AcmeOrder order = await client.CreateOrderAsync(record.Domains, cancellationToken);
         string challengeDirectory = Path.Combine(acmeWebroot, ".well-known", "acme-challenge");
         List<string> published = [];
+        List<(IDnsProvider Provider, string Name, string Value, string Handle)> dnsRecords = [];
+        IReadOnlyList<IDnsProvider>? providers = null;
+        List<(AcmeChallenge Challenge, string AuthorizationUrl, string Domain)> pending = [];
 
         try
         {
+            // Every answer is published first: a wildcard and its apex share one TXT name, both must be there.
             foreach (string authorizationUrl in order.Authorizations)
             {
                 AcmeAuthorization authorization = await client.GetAuthorizationAsync(authorizationUrl, cancellationToken);
@@ -146,21 +160,50 @@ public sealed partial class AcmeIssuer(RoastgateOptions options)
                     );
                 }
 
+                string type = authorization.Wildcard ? "dns-01" : "http-01";
+
                 AcmeChallenge challenge = authorization.Challenges
-                                              .FirstOrDefault((AcmeChallenge candidate) => candidate.Type == "http-01")
-                                          ?? throw new AcmeException($"No HTTP-01 challenge offered for {authorization.Domain}.");
+                                              .FirstOrDefault((AcmeChallenge candidate) => candidate.Type == type)
+                                          ?? throw new AcmeException($"No {type} challenge offered for {authorization.Domain}.");
 
                 if (!TokenPattern().IsMatch(challenge.Token))
                 {
                     throw new AcmeException($"The ACME server sent an invalid challenge token for {authorization.Domain}.");
                 }
 
-                Directory.CreateDirectory(challengeDirectory);
-                string tokenPath = Path.Combine(challengeDirectory, challenge.Token);
-                await File.WriteAllTextAsync(tokenPath, client.GetKeyAuthorization(challenge.Token), cancellationToken);
-                published.Add(tokenPath);
+                if (authorization.Wildcard)
+                {
+                    providers ??= await dnsProviders.CreateProvidersAsync(Http, cancellationToken);
 
-                log.Add($"Validating {authorization.Domain}...");
+                    string recordName = "_acme-challenge." + authorization.Domain;
+                    string value = client.GetDnsTxtValue(challenge.Token);
+
+                    dnsRecords.Add(await CreateTxtAsync(providers, recordName, value, log, cancellationToken));
+                }
+                else
+                {
+                    Directory.CreateDirectory(challengeDirectory);
+                    string tokenPath = Path.Combine(challengeDirectory, challenge.Token);
+                    await File.WriteAllTextAsync(tokenPath, client.GetKeyAuthorization(challenge.Token), cancellationToken);
+                    published.Add(tokenPath);
+                }
+
+                pending.Add((challenge, authorizationUrl, (authorization.Wildcard ? "*." : string.Empty) + authorization.Domain));
+            }
+
+            foreach ((IDnsProvider _, string name, string value, string _) in dnsRecords)
+            {
+                log.Add($"Waiting for {name} to be visible in public DNS...");
+
+                if (!await WaitForTxtAsync(name, value, cancellationToken))
+                {
+                    log.Add($"{name} is still not visible after {DnsPropagationTimeout.TotalMinutes:0} minutes: trying anyway.");
+                }
+            }
+
+            foreach ((AcmeChallenge challenge, string authorizationUrl, string domain) in pending)
+            {
+                log.Add($"Validating {domain}...");
                 await client.AcceptChallengeAsync(challenge.Url, cancellationToken);
                 await WaitForAuthorizationAsync(client, authorizationUrl, cancellationToken);
             }
@@ -190,8 +233,16 @@ public sealed partial class AcmeIssuer(RoastgateOptions options)
             // Checked before anything is replaced: a readable chain, the matching key, the expected names.
             using (X509Certificate2 issued = X509Certificate2.CreateFromPem(chainPem, keyPem))
             {
+                X509SubjectAlternativeNameExtension? names = issued.Extensions
+                    .OfType<X509SubjectAlternativeNameExtension>()
+                    .FirstOrDefault();
+
+                HashSet<string> covered = (names?.EnumerateDnsNames() ?? [])
+                    .Select((string name) => name.ToLowerInvariant())
+                    .ToHashSet();
+
                 List<string> missing = record.Domains
-                    .Where((string domain) => !issued.MatchesHostname(domain, allowWildcards: true, allowCommonName: false))
+                    .Where((string domain) => !covered.Contains(domain.ToLowerInvariant()))
                     .ToList();
 
                 if (missing.Count > 0)
@@ -219,7 +270,87 @@ public sealed partial class AcmeIssuer(RoastgateOptions options)
             {
                 File.Delete(path);
             }
+
+            foreach ((IDnsProvider provider, string name, string value, string handle) in dnsRecords)
+            {
+                try
+                {
+                    await provider.DeleteTxtAsync(name, value, handle, CancellationToken.None);
+                }
+                catch (Exception exception) when (exception is DnsProviderException or HttpRequestException)
+                {
+                    log.Add($"The TXT record {name} could not be removed ({exception.Message}): delete it by hand.");
+                }
+            }
         }
+    }
+
+    /// <summary>Creates the TXT record at the first configured provider that holds the zone.</summary>
+    private static async Task<(IDnsProvider Provider, string Name, string Value, string Handle)> CreateTxtAsync(
+        IReadOnlyList<IDnsProvider> providers,
+        string recordName,
+        string value,
+        List<string> log,
+        CancellationToken cancellationToken
+    )
+    {
+        if (providers.Count == 0)
+        {
+            throw new AcmeException(
+                $"{recordName} needs a DNS provider: add one in Certificates > DNS providers."
+            );
+        }
+
+        foreach (IDnsProvider provider in providers)
+        {
+            try
+            {
+                log.Add($"Creating the TXT record {recordName} at {provider.Name}...");
+                string handle = await provider.CreateTxtAsync(recordName, value, cancellationToken);
+
+                return (provider, recordName, value, handle);
+            }
+            catch (DnsProviderException exception) when (exception.ZoneNotFound)
+            {
+                log.Add(exception.Message);
+            }
+        }
+
+        throw new AcmeException($"None of the configured DNS providers holds the zone of {recordName}.");
+    }
+
+    /// <summary>Asks a public resolver (DNS over HTTPS) until the TXT value shows up. False after the timeout.</summary>
+    private static async Task<bool> WaitForTxtAsync(string name, string value, CancellationToken cancellationToken)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + DnsPropagationTimeout;
+
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            try
+            {
+                using HttpRequestMessage request = new(
+                    HttpMethod.Get,
+                    $"https://cloudflare-dns.com/dns-query?name={Uri.EscapeDataString(name)}&type=TXT"
+                );
+                request.Headers.Accept.ParseAdd("application/dns-json");
+
+                using HttpResponseMessage response = await Http.SendAsync(request, cancellationToken);
+                string json = await response.Content.ReadAsStringAsync(cancellationToken);
+
+                if (json.Contains(value, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            catch (HttpRequestException)
+            {
+                // The resolver is unreachable: keep waiting until the deadline.
+            }
+
+            await Task.Delay(DnsPropagationPoll, cancellationToken);
+        }
+
+        return false;
     }
 
     /// <summary>

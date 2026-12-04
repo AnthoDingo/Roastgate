@@ -59,6 +59,12 @@ public sealed class AcmeClient
     /// <summary>The account URL (kid), known after <see cref="RegisterAccountAsync"/> or given to the constructor.</summary>
     public string? AccountUrl { get; private set; }
 
+    /// <summary>The TXT value of the DNS-01 challenge: base64url(SHA-256(key authorization)).</summary>
+    public string GetDnsTxtValue(string token)
+    {
+        return Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(GetKeyAuthorization(token))));
+    }
+
     /// <summary>What to serve at http://domain/.well-known/acme-challenge/token for the HTTP-01 challenge.</summary>
     public string GetKeyAuthorization(string token)
     {
@@ -147,7 +153,8 @@ public sealed class AcmeClient
             document.Identifier?.Value ?? string.Empty,
             document.Status ?? string.Empty,
             challenges,
-            document.Error?.Describe()
+            document.Error?.Describe(),
+            document.Wildcard == true
         );
     }
 

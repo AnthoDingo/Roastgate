@@ -369,7 +369,7 @@ public partial class SiteWizardView
             }
 
             AppSettings settings = await SettingsService.GetAsync();
-            string certificateName = domains[0].ToLowerInvariant();
+            string certificateName = CertificateService.DefaultName(domains[0]);
 
             CertificateOperation issued = await Certificates.IssueAsync(
                 new IssueRequest(domains, certificateName, settings.AcmeEmail, Staging: false, DryRun: false),

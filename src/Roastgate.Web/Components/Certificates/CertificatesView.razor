@@ -200,6 +200,77 @@
     </NoRecordsContent>
 </MudTable>
 
+<div class="rg-page-header mt-2">
+    <div>
+        <MudText Typo="Typo.h6">
+            DNS providers
+        </MudText>
+
+        <MudText Typo="Typo.body2"
+                 Color="Color.Secondary">
+            Used by the built-in ACME client to validate wildcard certificates (DNS-01). Tokens and keys are stored
+            encrypted.
+        </MudText>
+    </div>
+
+    <div class="rg-page-actions">
+        <MudButton Variant="Variant.Outlined"
+                   Href="/certificates/dns-providers/edit">
+            Add a DNS provider
+        </MudButton>
+    </div>
+</div>
+
+<MudTable T="DnsProviderEntry"
+          Items="_dnsProviders"
+          Loading="_dnsProviders is null"
+          Hover="true"
+          Dense="true"
+          Outlined="true"
+          Elevation="0"
+          Breakpoint="Breakpoint.Sm"
+          Class="mb-6">
+    <HeaderContent>
+        <MudTh>Name</MudTh>
+        <MudTh>Provider</MudTh>
+        <MudTh>Updated</MudTh>
+        <MudTh />
+    </HeaderContent>
+
+    <RowTemplate>
+        <MudTd DataLabel="Name">
+            @context.Name
+        </MudTd>
+
+        <MudTd DataLabel="Provider">
+            @DnsProviderNames.Of(context.Kind)
+        </MudTd>
+
+        <MudTd DataLabel="Updated">
+            @context.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+        </MudTd>
+
+        <MudTd Class="rg-entry-actions">
+            <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                           Size="Size.Small"
+                           Href="@($"/certificates/dns-providers/edit?id={context.Id}")"
+                           aria-label="@("Edit " + context.Name)" />
+
+            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                           Size="Size.Small"
+                           Color="Color.Error"
+                           OnClick="() => DeleteDnsProviderAsync(context)"
+                           aria-label="@("Delete " + context.Name)" />
+        </MudTd>
+    </RowTemplate>
+
+    <NoRecordsContent>
+        <MudText>
+            No DNS provider yet: wildcard certificates cannot be issued.
+        </MudText>
+    </NoRecordsContent>
+</MudTable>
+
 @if (_mode != CertbotMode.Disabled)
 {
     <MudPaper Outlined="true"
