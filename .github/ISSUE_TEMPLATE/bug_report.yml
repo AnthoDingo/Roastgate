@@ -33,7 +33,7 @@ body:
     attributes:
       label: Roastgate version
       description: The image tag you run (`latest`, `dev`, `0.1.0`...) and, if you know it, its digest.
-      placeholder: ghcr.io/lepto-io/roastgate:0.1.0
+      placeholder: ghcr.io/anthodingo/roastgate:0.1.0
     validations:
       required: true
 

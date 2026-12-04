@@ -16,8 +16,8 @@ patched; update to the latest one instead.
 **Please do not open a public issue, discussion or pull request for a vulnerability.**
 
 Report it privately through GitHub instead: go to the
-[Security tab](https://github.com/Lepto-io/Roastgate/security) and click **Report a vulnerability**, or open
-[the form](https://github.com/Lepto-io/Roastgate/security/advisories/new) directly.
+[Security tab](https://github.com/AnthoDingo/Roastgate/security) and click **Report a vulnerability**, or open
+[the form](https://github.com/AnthoDingo/Roastgate/security/advisories/new) directly.
 
 A useful report contains:
 

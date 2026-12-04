@@ -10,7 +10,7 @@ name: roastgate
 
 services:
   roastgate:
-    image: ghcr.io/lepto-io/roastgate:dev
+    image: ghcr.io/anthodingo/roastgate:dev
     build: .
     container_name: roastgate
     restart: unless-stopped

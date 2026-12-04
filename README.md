@@ -30,7 +30,7 @@ You only need the compose file, not the whole repository. In a folder of your ch
 
 ```bash
 mkdir roastgate && cd roastgate
-curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Lepto-io/Roastgate/refs/heads/main/docker-compose.yml
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/AnthoDingo/Roastgate/refs/heads/main/docker-compose.yml
 docker compose up -d
 docker logs roastgate        # prints the setup token
 ```
@@ -39,12 +39,12 @@ Or with PowerShell (`pwsh`):
 
 ```powershell
 New-Item -ItemType Directory roastgate | Set-Location
-Invoke-WebRequest -Uri https://raw.githubusercontent.com/Lepto-io/Roastgate/refs/heads/main/docker-compose.yml -OutFile docker-compose.yml
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/AnthoDingo/Roastgate/refs/heads/main/docker-compose.yml -OutFile docker-compose.yml
 docker compose up -d
 docker logs roastgate        # prints the setup token
 ```
 
-The compose file pulls `ghcr.io/lepto-io/roastgate:latest`. The image is published with these tags:
+The compose file pulls `ghcr.io/anthodingo/roastgate:latest`. The image is published with these tags:
 
 | Tag                       | Follows                                                                                     |
 |---------------------------|---------------------------------------------------------------------------------------------|
@@ -58,7 +58,7 @@ To stay on one version, replace `latest` with a release tag in `docker-compose.y
 To build the image from the sources instead, clone the repository and build it there:
 
 ```bash
-git clone https://github.com/Lepto-io/Roastgate.git
+git clone https://github.com/AnthoDingo/Roastgate.git
 cd Roastgate
 docker compose up -d --build
 ```
@@ -94,13 +94,13 @@ gets the changes first and can break. Download it **as `docker-compose.yml`**, a
 the same:
 
 ```bash
-curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Lepto-io/Roastgate/refs/heads/dev/docker-compose.dev.yml
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/AnthoDingo/Roastgate/refs/heads/dev/docker-compose.dev.yml
 docker compose pull
 docker compose up -d
 ```
 
 ```powershell
-Invoke-WebRequest -Uri https://raw.githubusercontent.com/Lepto-io/Roastgate/refs/heads/dev/docker-compose.dev.yml -OutFile docker-compose.yml
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/AnthoDingo/Roastgate/refs/heads/dev/docker-compose.dev.yml -OutFile docker-compose.yml
 docker compose pull
 docker compose up -d
 ```
@@ -143,7 +143,7 @@ docker compose down            # keeps the data volume
 docker compose down --volumes  # also deletes the account, settings and backup history
 ```
 
-Then delete the folder that holds `docker-compose.yml`, and the image with `docker image rm ghcr.io/lepto-io/roastgate:latest` (or the tag you used).
+Then delete the folder that holds `docker-compose.yml`, and the image with `docker image rm ghcr.io/anthodingo/roastgate:latest` (or the tag you used).
 Your nginx files stay where they are: Roastgate never moves them.
 
 ## What it manages

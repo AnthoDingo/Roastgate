@@ -1,7 +1,7 @@
 # Builds the Docker image and publishes it to the GitHub Container Registry:
-#   push on dev                                  -> ghcr.io/lepto-io/roastgate:dev
-#   push on main (dev merged into it)            -> ghcr.io/lepto-io/roastgate:latest
-#   tag v*                                       -> ghcr.io/lepto-io/roastgate:<version>
+#   push on dev                                  -> ghcr.io/anthodingo/roastgate:dev
+#   push on main (dev merged into it)            -> ghcr.io/anthodingo/roastgate:latest
+#   tag v*                                       -> ghcr.io/anthodingo/roastgate:<version>
 name: docker
 
 on:
@@ -10,7 +10,8 @@ on:
     tags: ['v*']
 
 env:
-  IMAGE: ghcr.io/lepto-io/roastgate
+  # Follows the repository (owner/name): metadata-action lowercases it, as GHCR requires.
+  IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
   publish:
