@@ -48,6 +48,28 @@ public sealed class SiteMetadataTests
     }
 
     [Fact]
+    public void Single_sign_on_settings_read_back()
+    {
+        SiteSpec spec = Spec() with
+        {
+            Sso = new SsoOptions
+            {
+                Provider = SsoProvider.Keycloak,
+                Url = "http://127.0.0.1:4180",
+                IssuerUrl = "https://kc.example.com/realms/main",
+                SkipPaths = ["/api/health"],
+            },
+        };
+
+        string text = SiteMetadataFormat.Compose(spec, Body);
+        SiteMetadata metadata = SiteMetadataFormat.Read(text);
+
+        Assert.Equal(MetadataStatus.Intact, metadata.Status);
+        Assert.Equal(SsoProvider.Keycloak, metadata.Spec?.Sso?.Provider);
+        Assert.Equal(text, SiteMetadataFormat.Compose(metadata.Spec!, Body));
+    }
+
+    [Fact]
     public void A_file_the_wizard_just_wrote_reads_back_as_intact_with_the_same_settings()
     {
         SiteSpec spec = Spec();
