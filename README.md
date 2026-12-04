@@ -1,8 +1,8 @@
 # Roastgate
 
-A web UI that drives the nginx installed on your server. It runs in a Docker container next to nginx and manages
-reverse proxies, hosted sites, IP whitelists and Let's Encrypt certificates, without ever leaving nginx's own files:
-your `/etc/nginx` stays the source of truth.
+A web UI that drives nginx: the one installed on your server, or the one embedded in its own image. It runs in a Docker
+container and manages reverse proxies, hosted sites, IP whitelists and Let's Encrypt certificates, without ever leaving
+nginx's own files: your `/etc/nginx` stays the source of truth.
 
 Built with [.NET 10](https://github.com/dotnet/core) and [MudBlazor](https://github.com/MudBlazor/MudBlazor), with the
 [Monaco editor](https://github.com/microsoft/monaco-editor)
@@ -19,8 +19,9 @@ The essentials are below.
 
 ### Requirements
 
-- A Linux server with **nginx installed on the host** (Roastgate drives it, it does not ship one). Debian and Ubuntu
-  layouts (`conf.d/`, `sites-available/`, `sites-enabled/`) are supported.
+- A Linux server. nginx can be **installed on the host** (Roastgate drives it) or **embedded** in the Roastgate image
+  (see [Embedded nginx](#embedded-nginx)). Debian and Ubuntu layouts (`conf.d/`, `sites-available/`, `sites-enabled/`)
+  are supported.
 - **Docker** with the Compose plugin, and `root` (or the `docker` group) on that server.
 - Optional: `certbot` on the host. Without it, Roastgate uses the one embedded in its image.
 
@@ -63,9 +64,8 @@ cd Roastgate
 docker compose up -d --build
 ```
 
-The provided `docker-compose.yml` runs the container as `privileged` with `pid: host` (so it can run `nginx` and
-`certbot` in the host
-namespaces) and mounts what it needs:
+The provided `docker-compose.yml` drives the **nginx of the host** (`DISABLE_NGINX: "true"`). It runs the container as
+`privileged` with `pid: host` (so it can run `nginx` and `certbot` in the host namespaces) and mounts what it needs:
 
 | Host path                                | Purpose                                                       |
 |------------------------------------------|---------------------------------------------------------------|
@@ -76,6 +76,47 @@ namespaces) and mounts what it needs:
 
 If your nginx or webroot live elsewhere, change the left side of these mounts and enter the same paths during the setup.
 To pick the setup token yourself, uncomment `ROASTGATE_SETUP_TOKEN` in the compose file (16+ characters).
+
+### Embedded nginx
+
+Without nginx on the host, Roastgate can run its own: the image ships nginx, started by the container unless
+`DISABLE_NGINX` is `true`.
+
+| `DISABLE_NGINX`   | nginx used                        | Container needs                                       |
+|-------------------|-----------------------------------|-------------------------------------------------------|
+| `false` (default) | the one embedded in the image     | ports 80 and 443 published, no `privileged` needed    |
+| `true`            | the one installed on the host     | `privileged`, `pid: host` and the host mounts above   |
+
+In embedded mode, nginx runs in the foreground under a small supervisor that restarts it if it stops (a reload keeps
+it running). Mount its directories to keep the configuration, the certificates and the logs across updates:
+
+```yaml
+name: roastgate
+
+services:
+  roastgate:
+    image: ghcr.io/byteroast/roastgate:latest
+    container_name: roastgate
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8181:8181"
+    volumes:
+      - ./nginx:/etc/nginx              # configuration, filled with nginx's defaults on the first start
+      - ./letsencrypt:/etc/letsencrypt  # certificates
+      - ./certbot:/var/www/certbot      # ACME webroot
+      - ./logs:/var/log/nginx           # access logs, for the traffic map
+      - roastgate-data:/data
+
+volumes:
+  roastgate-data:
+    name: roastgate-data
+```
+
+An empty `/etc/nginx` (a new bind mount) receives the default nginx configuration of the image on the first start, so
+nginx can start; an existing configuration is never overwritten. The ACME webroot is created when it is missing. In the
+setup, keep the default paths, and choose the embedded certbot.
 
 ### First start
 
@@ -192,14 +233,15 @@ are atomic (temporary file, then rename) and keep the original file permissions.
 
 ## Configuration
 
-The container is configured with optional environment variables (`ROASTGATE_SETUP_TOKEN`, `ROASTGATE_SECURE_COOKIES`,
-`ROASTGATE_TRUST_FORWARDED_HEADERS`, `ROASTGATE_GEOIP_AUTO_UPDATE`...). See the [full list](https://byteroast.fr/docs/roastgate/settings-and-configuration#environment-variables).
+The container is configured with optional environment variables (`DISABLE_NGINX`, `ROASTGATE_SETUP_TOKEN`,
+`ROASTGATE_SECURE_COOKIES`, `ROASTGATE_TRUST_FORWARDED_HEADERS`, `ROASTGATE_GEOIP_AUTO_UPDATE`...). See the [full list](https://byteroast.fr/docs/roastgate/settings-and-configuration#environment-variables).
 
 
 ## Security notes
 
-Roastgate controls your web server, and its container is privileged with `pid: host`. Whoever controls Roastgate is,
-in practice, root on the host. Treat it accordingly:
+Roastgate controls your web server. To drive the nginx of the host, its container is privileged with `pid: host`:
+whoever controls Roastgate is then, in practice, root on the host. With the embedded nginx the container needs no
+privileges, but it still serves your sites and holds your certificates. Treat it accordingly:
 
 - Keep the port on `127.0.0.1` and reach it through an SSH tunnel, a VPN, or an nginx server block protected by a
   whitelist and HTTPS.
