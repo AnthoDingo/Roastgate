@@ -15,6 +15,7 @@ public static partial class SiteSpecValidator
     public const int MaximumIgnoredNames = 50;
     public const int MaximumIgnoredNameLength = 100;
     public const int MaximumTimeFormatLength = 64;
+    public const int MaximumSkipPaths = 50;
 
     [GeneratedRegex(
         @"^(_|(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)\z")]
@@ -31,6 +32,10 @@ public static partial class SiteSpecValidator
 
     [GeneratedRegex(@"^/[A-Za-z0-9._/-]+\z")]
     private static partial Regex AbsolutePathPattern();
+
+    // A location prefix: no spaces, quotes, semicolons or braces, which would let it out of the location line.
+    [GeneratedRegex(@"^/[A-Za-z0-9._~%/+=:@-]+\z")]
+    private static partial Regex SkipPathPattern();
 
     [GeneratedRegex(@"^(0|[1-9]\d{0,5}[kKmMgG]?)\z")]
     private static partial Regex SizePattern();
@@ -98,6 +103,7 @@ public static partial class SiteSpecValidator
         }
 
         ValidateDeniedBehavior(spec, problems);
+        ValidateSso(spec, problems);
 
         ValidateExtra(nameof(SiteSpec.ExtraServerDirectives), spec.ExtraServerDirectives, problems);
         ValidateExtra(nameof(SiteSpec.ExtraLocationDirectives), spec.ExtraLocationDirectives, problems);
@@ -169,6 +175,70 @@ public static partial class SiteSpecValidator
             problems.Add(new SpecProblem(nameof(SiteSpec.Upstream),
                 "A destination path must end with a slash (http://backend/app/), otherwise nginx glues it to the requested path."));
         }
+    }
+
+    private static void ValidateSso(SiteSpec spec, List<SpecProblem> problems)
+    {
+        if (spec.Sso is not { Provider: not SsoProvider.None } sso)
+        {
+            return;
+        }
+
+        if (spec.Kind != SiteKind.ReverseProxy)
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.Provider)),
+                "Single sign-on is only available for reverse proxies."));
+        }
+
+        Match match = UpstreamPattern().Match(sso.Url);
+
+        // No path: nginx would replace /oauth2/ by it in proxy_pass.
+        if (!match.Success || match.Groups["path"].Success)
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.Url)),
+                "The address must look like http://127.0.0.1:4180, without a path (no spaces, quotes or semicolons)."));
+        }
+        else if (match.Groups["port"].Success &&
+                 (!int.TryParse(match.Groups["port"].Value, out int port) || port < 1 || port > 65535))
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.Url)), "The port must be between 1 and 65535."));
+        }
+
+        string field = SsoField(nameof(SsoOptions.SkipPaths));
+        string reserved = sso.Provider == SsoProvider.AuthentikOutpost ? "/outpost.goauthentik.io" : "/oauth2";
+
+        if (sso.SkipPaths.Count > MaximumSkipPaths)
+        {
+            problems.Add(new SpecProblem(field, $"At most {MaximumSkipPaths} paths are allowed."));
+        }
+
+        foreach (string path in sso.SkipPaths)
+        {
+            if (path.Length > 200 || !SkipPathPattern().IsMatch(path))
+            {
+                problems.Add(new SpecProblem(field,
+                    $"\"{path}\" must start with / and hold only letters, digits and . _ ~ % / + = : @ - (no spaces, quotes, semicolons or braces)."));
+            }
+            else if (path.StartsWith(reserved, StringComparison.Ordinal))
+            {
+                problems.Add(new SpecProblem(field, $"\"{path}\" is used by the sign-in itself."));
+            }
+        }
+
+        string? duplicate = sso.SkipPaths
+            .GroupBy((string path) => path, StringComparer.Ordinal)
+            .FirstOrDefault((IGrouping<string, string> group) => group.Count() > 1)?.Key;
+
+        if (duplicate is not null)
+        {
+            problems.Add(new SpecProblem(field, $"\"{duplicate}\" is listed twice."));
+        }
+    }
+
+    /// <summary>The field name of a single sign-on option, for example Sso.Url.</summary>
+    private static string SsoField(string property)
+    {
+        return $"{nameof(SiteSpec.Sso)}.{property}";
     }
 
     private static void ValidateDeniedBehavior(SiteSpec spec, List<SpecProblem> problems)

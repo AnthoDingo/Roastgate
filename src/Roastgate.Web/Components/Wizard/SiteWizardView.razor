@@ -557,6 +557,144 @@
             }
         </MudTabPanel>
 
+        @if (_kind == SiteKind.ReverseProxy)
+        {
+            <MudTabPanel Text="SSO">
+                <MudText Class="mb-2">
+                    Ask visitors to sign in before they reach the site. nginx checks every request with an
+                    authentication service that you run yourself (oauth2-proxy, or the Authentik outpost).
+                </MudText>
+
+                <MudSelect T="SsoProvider"
+                           Label="Provider"
+                           Variant="Variant.Outlined"
+                           Class="mb-4"
+                           @bind-Value="_form.SsoProvider">
+                    <MudSelectItem Value="SsoProvider.None">None</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.EntraId">Microsoft Entra ID (Azure AD)</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.Authentik">Authentik (OIDC, through oauth2-proxy)</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.AuthentikOutpost">Authentik (outpost)</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.Keycloak">Keycloak</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.Google">Google</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.GitHub">GitHub</MudSelectItem>
+                    <MudSelectItem Value="SsoProvider.Oidc">Generic OpenID Connect</MudSelectItem>
+                </MudSelect>
+
+                @if (_form.SsoProvider != SsoProvider.None)
+                {
+                    bool outpost = _form.SsoProvider == SsoProvider.AuthentikOutpost;
+
+                    <MudTextField T="string"
+                                  Label="@(outpost ? "Authentik outpost address" : "oauth2-proxy address")"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4"
+                                  Immediate="true"
+                                  Placeholder="@(outpost ? "http://authentik-outpost:9000" : "http://127.0.0.1:4180")"
+                                  Error="@(ErrorFor("Sso.Url", _form.SsoUrl) is not null)"
+                                  ErrorText="@ErrorFor("Sso.Url", _form.SsoUrl)"
+                                  HelperText="Where nginx reaches the authentication service, without a path."
+                                  @bind-Value="_form.SsoUrl"/>
+
+                    @if (outpost)
+                    {
+                        <MudAlert Severity="Severity.Info"
+                                  Dense="true"
+                                  Class="mb-4">
+                            In Authentik, create a Proxy provider in "Forward auth (single application)" mode whose
+                            external host is this site, and add it to the outpost.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        @if (_form.SsoProvider == SsoProvider.EntraId)
+                        {
+                            <MudTextField T="string"
+                                          Label="Tenant ID"
+                                          Variant="Variant.Outlined"
+                                          Class="mb-4"
+                                          Immediate="true"
+                                          Placeholder="00000000-0000-0000-0000-000000000000"
+                                          @bind-Value="_form.SsoTenantId"/>
+                        }
+
+                        @if (_form.SsoProvider is SsoProvider.Authentik or SsoProvider.Keycloak or SsoProvider.Oidc)
+                        {
+                            <MudTextField T="string"
+                                          Label="Issuer URL"
+                                          Variant="Variant.Outlined"
+                                          Class="mb-4"
+                                          Immediate="true"
+                                          Placeholder="@(_form.SsoProvider == SsoProvider.Keycloak ? "https://keycloak.example.com/realms/main" : "https://auth.example.com/application/o/app/")"
+                                          @bind-Value="_form.SsoIssuerUrl"/>
+                        }
+
+                        <MudTextField T="string"
+                                      Label="Client ID"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      Immediate="true"
+                                      HelperText="The client secret is never asked for nor stored: put it in the command below yourself."
+                                      @bind-Value="_form.SsoClientId"/>
+
+                        <MudTextField T="string"
+                                      Label="Allowed email domains"
+                                      Variant="Variant.Outlined"
+                                      Lines="2"
+                                      Class="mb-4 rg-resizable"
+                                      Immediate="true"
+                                      HelperText="One per line, for example example.com. Empty lets every signed-in user in."
+                                      @bind-Value="_form.SsoEmailDomains"/>
+
+                        @if (_form.SsoProvider is not (SsoProvider.Google or SsoProvider.GitHub))
+                        {
+                            <MudTextField T="string"
+                                          Label="Allowed groups"
+                                          Variant="Variant.Outlined"
+                                          Lines="2"
+                                          Class="mb-4 rg-resizable"
+                                          Immediate="true"
+                                          HelperText="One per line (group names, or object IDs for Entra ID). Empty does not filter on groups."
+                                          @bind-Value="_form.SsoAllowedGroups"/>
+                        }
+                    }
+
+                    <MudTextField T="string"
+                                  Label="Paths that skip authentication"
+                                  Variant="Variant.Outlined"
+                                  Lines="2"
+                                  Class="mb-4 rg-resizable"
+                                  Immediate="true"
+                                  Placeholder="/api/health"
+                                  Error="@(ErrorFor("Sso.SkipPaths", _form.SsoSkipPaths) is not null)"
+                                  ErrorText="@ErrorFor("Sso.SkipPaths", _form.SsoSkipPaths)"
+                                  HelperText="One per line. Each path, and everything below it, is served without signing in."
+                                  @bind-Value="_form.SsoSkipPaths"/>
+
+                    <MudSwitch T="bool"
+                               Color="Color.Primary"
+                               Label="@(outpost ? "Pass the user to the upstream (X-authentik-username, -email, -groups...)" : "Pass the user to the upstream (X-User, X-Email)")"
+                               @bind-Value="_form.SsoPassUserHeaders"/>
+
+                    @if (OAuth2ProxyCommandText is { } command)
+                    {
+                        <MudText Typo="Typo.subtitle2"
+                                 Class="mt-4 mb-2">
+                            Run oauth2-proxy with
+                        </MudText>
+
+                        <MudText Typo="Typo.body2"
+                                 Color="Color.Secondary"
+                                 Class="mb-2">
+                            Not written to nginx: replace the placeholders, and register the redirect URL with the
+                            identity provider.
+                        </MudText>
+
+                        <pre class="rg-output">@command</pre>
+                    }
+                }
+            </MudTabPanel>
+        }
+
         <MudTabPanel Text="Advanced">
             <div class="rg-switch-grid">
                 <MudSwitch T="bool"

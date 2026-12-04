@@ -735,6 +735,179 @@ public sealed class SiteGeneratorTests
         Assert.DoesNotContain("location ^~", text);
     }
 
+    // ---- Single sign-on ---------------------------------------------------------------
+
+    [Fact]
+    public void Without_single_sign_on_there_is_no_auth_request()
+    {
+        string text = Generate(HttpsProxy() with { Sso = new SsoOptions { Url = "http://127.0.0.1:4180" } });
+
+        Assert.DoesNotContain("auth_request", text);
+        Assert.DoesNotContain("oauth2", text);
+    }
+
+    [Fact]
+    public void An_oauth2_proxy_provider_signs_in_the_proxying_server_only()
+    {
+        SiteSpec spec = HttpsProxy() with
+        {
+            Sso = new SsoOptions { Provider = SsoProvider.EntraId, Url = "http://127.0.0.1:4180" },
+            ServeAcmeChallenge = true,
+        };
+
+        string text = Generate(spec);
+        int httpsStart = text.IndexOf("listen 443", StringComparison.Ordinal);
+
+        // The HTTP server only redirects to HTTPS: no sign-in there.
+        Assert.DoesNotContain("auth_request", text[..httpsStart]);
+
+        Assert.Equal(1, Count(text, "auth_request /oauth2/auth;"));
+        Assert.Contains("error_page 401 = /oauth2/start;", text);
+        Assert.Contains(
+            """
+                    location /oauth2/ {
+                        auth_request off;
+                        proxy_pass http://127.0.0.1:4180;
+                        proxy_set_header Host $host;
+                        proxy_set_header X-Real-IP $remote_addr;
+                        proxy_set_header X-Forwarded-Proto $scheme;
+                        proxy_set_header X-Auth-Request-Redirect $request_uri;
+                    }
+
+                    location = /oauth2/auth {
+                        auth_request off;
+                        proxy_pass http://127.0.0.1:4180;
+                        proxy_set_header Host $host;
+                        proxy_set_header X-Real-IP $remote_addr;
+                        proxy_set_header X-Forwarded-Proto $scheme;
+                        proxy_set_header X-Forwarded-Uri $request_uri;
+                        proxy_set_header Content-Length "";
+                        proxy_pass_request_body off;
+                    }
+                """.ReplaceLineEndings("\n"),
+            text);
+        Assert.Contains("auth_request_set $rg_sso_email $upstream_http_x_auth_request_email;", text);
+        Assert.Contains("proxy_set_header X-User $rg_sso_user;", text);
+
+        // The ACME challenge stays reachable without signing in.
+        Assert.Contains("location ^~ /.well-known/acme-challenge/ {\n        auth_request off;", text[httpsStart..]);
+    }
+
+    [Fact]
+    public void User_headers_can_be_left_out()
+    {
+        SiteSpec spec = HttpsProxy() with
+        {
+            Sso = new SsoOptions
+            {
+                Provider = SsoProvider.Google,
+                Url = "http://127.0.0.1:4180",
+                PassUserHeaders = false,
+            },
+        };
+
+        string text = Generate(spec);
+
+        Assert.Contains("auth_request /oauth2/auth;", text);
+        Assert.DoesNotContain("auth_request_set", text);
+        Assert.DoesNotContain("X-User", text);
+    }
+
+    [Fact]
+    public void Skip_paths_proxy_to_the_upstream_without_signing_in()
+    {
+        SiteSpec spec = HttpsProxy() with
+        {
+            Upstream = "http://127.0.0.1:3000/app/",
+            Sso = new SsoOptions
+            {
+                Provider = SsoProvider.Oidc,
+                Url = "http://127.0.0.1:4180",
+                SkipPaths = ["/api/health"],
+            },
+        };
+
+        string text = Generate(spec);
+
+        Assert.Contains(
+            "location /api/health {\n        auth_request off;\n        proxy_pass http://127.0.0.1:3000/app/api/health;",
+            text);
+        Assert.Contains("location / {\n        proxy_pass http://127.0.0.1:3000/app/;", text);
+    }
+
+    [Fact]
+    public void The_authentik_outpost_uses_its_own_nginx_integration()
+    {
+        SiteSpec spec = HttpsProxy() with
+        {
+            Sso = new SsoOptions { Provider = SsoProvider.AuthentikOutpost, Url = "http://outpost:9000" },
+        };
+
+        string text = Generate(spec);
+
+        Assert.DoesNotContain("oauth2", text);
+        Assert.Contains("auth_request /outpost.goauthentik.io/auth/nginx;", text);
+        Assert.Contains("error_page 401 = @goauthentik_proxy_signin;", text);
+        Assert.Contains(
+            """
+                    location /outpost.goauthentik.io {
+                        auth_request off;
+                        proxy_pass http://outpost:9000/outpost.goauthentik.io;
+                        proxy_set_header Host $host;
+                        proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+                        proxy_set_header Content-Length "";
+                        proxy_pass_request_body off;
+                    }
+
+                    location @goauthentik_proxy_signin {
+                        auth_request off;
+                        return 302 /outpost.goauthentik.io/start?rd=$scheme://$http_host$request_uri;
+                    }
+                """.ReplaceLineEndings("\n"),
+            text);
+        Assert.Contains("proxy_set_header X-authentik-username $authentik_username;", text);
+    }
+
+    [Fact]
+    public void The_denied_location_of_whitelists_does_not_ask_for_a_sign_in()
+    {
+        SiteSpec spec = HttpsProxy() with
+        {
+            Whitelists = ["alice.conf"],
+            DeniedBehavior = DeniedBehavior.CloseConnection,
+            Sso = new SsoOptions { Provider = SsoProvider.GitHub, Url = "http://127.0.0.1:4180" },
+        };
+
+        string text = Generate(spec);
+        int httpsStart = text.IndexOf("listen 443", StringComparison.Ordinal);
+
+        Assert.Contains("location @rg_denied {\n        allow all;\n        auth_request off;", text[httpsStart..]);
+    }
+
+    [Fact]
+    public void The_oauth2_proxy_command_never_contains_a_secret()
+    {
+        SsoOptions sso = new()
+        {
+            Provider = SsoProvider.EntraId,
+            Url = "http://127.0.0.1:4180",
+            TenantId = "tenant-1",
+            ClientId = "client-1",
+            EmailDomains = ["example.com"],
+        };
+
+        string? command = OAuth2ProxyCommand.For(HttpsProxy() with { Sso = sso });
+
+        Assert.NotNull(command);
+        Assert.Contains("--provider=entra-id", command);
+        Assert.Contains("--oidc-issuer-url=https://login.microsoftonline.com/tenant-1/v2.0", command);
+        Assert.Contains("--client-secret=<client-secret>", command);
+        Assert.Contains("--redirect-url=https://a.example.com/oauth2/callback", command);
+        Assert.Contains("--email-domain=example.com", command);
+        Assert.Null(OAuth2ProxyCommand.For(
+            HttpsProxy() with { Sso = sso with { Provider = SsoProvider.AuthentikOutpost } }));
+    }
+
     private static int Count(string text, string value)
     {
         int count = 0;
