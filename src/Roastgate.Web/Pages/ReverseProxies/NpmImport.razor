@@ -31,6 +31,23 @@
     </div>
 </div>
 
+@if (_progressTotal > 0)
+{
+    <div class="mb-4">
+        <MudText Typo="Typo.body2"
+                 Class="mb-1">
+            @_progressLabel (@_progressDone / @_progressTotal)
+        </MudText>
+
+        <MudProgressLinear Color="Color.Primary"
+                           Size="Size.Medium"
+                           Min="0"
+                           Max="_progressTotal"
+                           Value="_progressDone"
+                           aria-label="Import progress" />
+    </div>
+}
+
 <ResultAlert Result="_result"
              Class="mb-4" />
 

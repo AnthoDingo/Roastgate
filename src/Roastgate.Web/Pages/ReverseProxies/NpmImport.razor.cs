@@ -21,6 +21,9 @@ public partial class NpmImport
     private string? _error;
     private bool _loaded;
     private bool _isBusy;
+    private int _progressDone;
+    private int _progressTotal;
+    private string? _progressLabel;
 
     protected override async Task OnInitializedAsync()
     {
@@ -66,10 +69,19 @@ public partial class NpmImport
         {
             string actor = await User.GetNameAsync();
             int imported = 0;
+            List<NpmImportCandidate> batch = _selected.OrderBy(candidate => candidate.Host.Id).ToList();
 
-            foreach (NpmImportCandidate candidate in _selected.OrderBy(candidate => candidate.Host.Id))
+            // The reload at the end counts as one more step.
+            _progressDone = 0;
+            _progressTotal = batch.Count + 1;
+
+            foreach (NpmImportCandidate candidate in batch)
             {
+                _progressLabel = $"Importing {candidate.FileName}...";
+                StateHasChanged();
+
                 ConfigResult result = await Service.ImportAsync(candidate, actor);
+                _progressDone++;
 
                 if (result.Succeeded)
                 {
@@ -83,6 +95,9 @@ public partial class NpmImport
 
             if (imported > 0)
             {
+                _progressLabel = "Reloading nginx...";
+                StateHasChanged();
+
                 Snackbar.Add($"{imported} reverse prox{(imported == 1 ? "y" : "ies")} imported.", Severity.Success);
                 _result = Snackbar.ToastSuccess(await Store.ReloadNginxAsync(actor));
             }
@@ -92,6 +107,7 @@ public partial class NpmImport
         finally
         {
             _isBusy = false;
+            _progressTotal = 0;
         }
     }
 }

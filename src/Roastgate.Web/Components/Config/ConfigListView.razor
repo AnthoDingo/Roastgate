@@ -103,7 +103,7 @@
     <RowTemplate>
         <MudTd DataLabel="Name">
             <a href="@OpenUrl(context)">
-                @context.Name
+                @DisplayName(context.Name)
             </a>
 
             @if (context.Wizard)
