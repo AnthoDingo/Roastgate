@@ -5,6 +5,7 @@ using Roastgate.Core.Hosting;
 using Roastgate.Core.Nginx;
 using Roastgate.Core.Nginx.Generation;
 using Roastgate.Core.Nginx.Modules;
+using Roastgate.Core.Settings;
 using Roastgate.Web.Services;
 
 namespace Roastgate.Web.Components.Wizard;
@@ -14,6 +15,8 @@ public partial class SiteWizardView
     [Inject] private ISiteWizardService Wizard { get; set; } = null!;
     [Inject] private IConfigStore Store { get; set; } = null!;
     [Inject] private ICertificateCatalog Catalog { get; set; } = null!;
+    [Inject] private ICertificateService Certificates { get; set; } = null!;
+    [Inject] private AppSettingsService SettingsService { get; set; } = null!;
     [Inject] private CurrentUser User { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     [Inject] private ISnackbar Snackbar { get; set; } = null!;
@@ -31,6 +34,7 @@ public partial class SiteWizardView
     private MetadataStatus _status = MetadataStatus.None;
     private WizardPreview? _preview;
     private ConfigResult? _result;
+    private CertificateOperation? _certificateResult;
     private NginxModules _modules = NginxModules.Unknown;
     private ModuleDirectives _directives = ModuleDirectives.Unknown;
     private string _fileName = string.Empty;
@@ -303,6 +307,91 @@ public partial class SiteWizardView
 
             _form.CertificatePath = directory + "/fullchain.pem";
             _form.CertificateKeyPath = directory + "/privkey.pem";
+        }
+    }
+
+    /// <summary>
+    /// Issues a Let's Encrypt certificate for the server names and selects it. Let's Encrypt reads the challenge over
+    /// plain HTTP, so a new site is first saved without HTTPS (serving the challenge) and nginx reloaded.
+    /// </summary>
+    private async Task RequestCertificateAsync()
+    {
+        _showValidation = true;
+        _certificateResult = null;
+
+        List<string> domains = ParseNames(_form.ServerNames).Where((string name) => name != "_").ToList();
+        string name = EffectiveName;
+
+        if (domains.Count == 0 || string.IsNullOrWhiteSpace(name))
+        {
+            _certificateResult = new CertificateOperation(false, "Enter the domain names first, in the Essentials tab.");
+            return;
+        }
+
+        if (!_isNew && !_form.ServeAcmeChallenge)
+        {
+            _certificateResult = new CertificateOperation(
+                false,
+                "Turn on \"Let the Let's Encrypt validation through\" below and save first: Let's Encrypt must be able to read the challenge."
+            );
+            return;
+        }
+
+        _isBusy = true;
+
+        try
+        {
+            string actor = await User.GetNameAsync();
+
+            if (_isNew)
+            {
+                SiteSpec httpOnly = ToSpec() with
+                {
+                    EnableTls = false,
+                    CertificatePath = string.Empty,
+                    CertificateKeyPath = string.Empty,
+                    ServeAcmeChallenge = true,
+                };
+
+                ConfigResult saved = await Wizard.SaveAsync(Area, name, httpOnly, reload: true, actor);
+
+                if (!saved.Succeeded)
+                {
+                    _result = saved;
+                    return;
+                }
+
+                // From now on the file exists: the next save updates it (the URL is left as it is so the form is not reloaded).
+                _isNew = false;
+                _form.ServeAcmeChallenge = true;
+                _fileName = ConfigNames.Normalize(Area, name) ?? name;
+                _status = MetadataStatus.Intact;
+            }
+
+            AppSettings settings = await SettingsService.GetAsync();
+            string certificateName = domains[0].ToLowerInvariant();
+
+            CertificateOperation issued = await Certificates.IssueAsync(
+                new IssueRequest(domains, certificateName, settings.AcmeEmail, Staging: false, DryRun: false),
+                actor
+            );
+
+            _certificateResult = issued;
+
+            if (!issued.Succeeded)
+            {
+                return;
+            }
+
+            _certificates = (await Catalog.ListAsync()).Certificates.Select(entry => entry.Certificate).ToList();
+            SelectCertificate(certificateName);
+            _form.EnableTls = true;
+
+            Snackbar.Add($"Certificate {certificateName} issued. Save to turn HTTPS on.", Severity.Success);
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
