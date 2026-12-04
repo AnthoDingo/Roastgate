@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Roastgate.Core.AccessLogs;
 using Roastgate.Core.Certificates;
+using Roastgate.Core.Certificates.Acme;
+using Roastgate.Core.Certificates.Acme.Dns;
 using Roastgate.Core.Data;
 using Roastgate.Core.Data.Interfaces;
 using Roastgate.Core.Data.Stores;
@@ -62,6 +64,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWhitelistService, WhitelistService>();
         services.AddSingleton<ISiteWizardService, SiteWizardService>();
         services.AddSingleton<ICertificateCatalog, CertificateCatalog>();
+        services.AddSingleton<DnsProviderStore>();
+        services.AddSingleton<AcmeIssuer>();
         services.AddSingleton<ICertificateService, CertificateService>();
         services.AddSingleton<ICertificateRenewalJob, CertificateRenewalJob>();
         services.AddSingleton<HostDiagnostics>();

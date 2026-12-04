@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Roastgate.Core;
@@ -37,6 +38,7 @@ internal sealed class TestDatabase : IAsyncDisposable
 
         ServiceCollection services = new();
         services.AddRoastgateCore(options);
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddSingleton(new PasswordHasher(1000));
         configureServices?.Invoke(services);
 

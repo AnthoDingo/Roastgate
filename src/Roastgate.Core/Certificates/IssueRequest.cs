@@ -1,7 +1,7 @@
 namespace Roastgate.Core.Certificates;
 
 /// <param name="Domains">
-/// The names the certificate must cover. Wildcards need DNS validation and are not supported.
+/// The names the certificate must cover. Wildcards need DNS validation: the built-in client with a DNS provider.
 /// </param>
 /// <param name="CertName">The directory name under live/. Defaults to the first domain.</param>
 /// <param name="Staging">

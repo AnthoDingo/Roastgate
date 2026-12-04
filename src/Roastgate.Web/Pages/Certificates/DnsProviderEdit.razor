@@ -1,0 +1,86 @@
+@page "/certificates/dns-providers/edit"
+@attribute [Authorize]
+
+<AppPageTitle Title="@(_isNew ? "New DNS provider" : "Edit DNS provider")" />
+
+<div class="rg-page-header">
+    <div>
+        <MudText Typo="Typo.h4">
+            @(_isNew ? "New DNS provider" : "Edit " + _name)
+        </MudText>
+
+        <MudText Typo="Typo.body2"
+                 Color="Color.Secondary">
+            Secrets are encrypted before they are stored, and never shown again.
+        </MudText>
+    </div>
+</div>
+
+@if (_notFound)
+{
+    <MudAlert Severity="Severity.Warning">
+        This DNS provider does not exist.
+    </MudAlert>
+}
+else if (_loaded)
+{
+    <MudPaper Outlined="true"
+              Elevation="0"
+              Class="pa-4">
+        <MudTextField T="string"
+                      Label="Name"
+                      Variant="Variant.Outlined"
+                      Class="mb-3"
+                      @bind-Value="_name" />
+
+        <MudSelect T="DnsProviderKind"
+                   Label="Provider"
+                   Variant="Variant.Outlined"
+                   Class="mb-3"
+                   Value="_kind"
+                   ValueChanged="KindChanged">
+            @foreach (DnsProviderKind kind in Enum.GetValues<DnsProviderKind>())
+            {
+                <MudSelectItem Value="kind">
+                    @DnsProviderNames.Of(kind)
+                </MudSelectItem>
+            }
+        </MudSelect>
+
+        @foreach (DnsProviderField field in DnsProviderFields.For(_kind))
+        {
+            <MudTextField T="string"
+                          Label="@field.Label"
+                          Variant="Variant.Outlined"
+                          Class="mb-3"
+                          InputType="@(field.Secret ? InputType.Password : InputType.Text)"
+                          Placeholder="@(field.Secret && HasStoredSecret ? "Unchanged (stored encrypted)" : field.Default)"
+                          HelperText="@field.Help"
+                          autocomplete="off"
+                          Value="@_values.GetValueOrDefault(field.Key)"
+                          ValueChanged="(string value) => _values[field.Key] = value" />
+        }
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error"
+                      Class="mb-3">
+                @_error
+            </MudAlert>
+        }
+
+        <div class="rg-page-actions">
+            <MudButton Variant="Variant.Outlined"
+                       Href="/certificates">
+                Cancel
+            </MudButton>
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Disabled="_isBusy"
+                       OnClick="SaveAsync">
+                Save
+            </MudButton>
+        </div>
+    </MudPaper>
+}

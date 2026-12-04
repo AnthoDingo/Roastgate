@@ -445,6 +445,15 @@
                               ErrorText="@ErrorFor(nameof(SiteSpec.CertificateKeyPath), _form.CertificateKeyPath)"
                               @bind-Value="_form.CertificateKeyPath"/>
 
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           Class="mt-2 mr-2"
+                           OnClick="RequestCertificateAsync"
+                           Disabled="_isBusy || FirstDomain is null">
+                    Request a Let's Encrypt certificate
+                </MudButton>
+
                 <MudButton Variant="Variant.Outlined"
                            Size="Size.Small"
                            Class="mt-2"
@@ -452,6 +461,28 @@
                            Disabled="FirstDomain is null">
                     Fill in the Let's Encrypt paths for @(FirstDomain ?? "the first domain")
                 </MudButton>
+
+                @if (_isBusy)
+                {
+                    <MudProgressLinear Color="Color.Primary"
+                                       Indeterminate="true"
+                                       Class="mt-2"
+                                       aria-label="Requesting the certificate" />
+                }
+
+                @if (_certificateResult is { } certificateResult)
+                {
+                    <MudAlert Severity="@(certificateResult.Succeeded ? Severity.Success : Severity.Error)"
+                              Dense="true"
+                              Class="mt-2">
+                        @certificateResult.Message
+
+                        @if (!certificateResult.Succeeded && !string.IsNullOrWhiteSpace(certificateResult.Output))
+                        {
+                            <pre class="mt-2">@certificateResult.Output</pre>
+                        }
+                    </MudAlert>
+                }
 
                 <div class="rg-switch-grid mt-4">
                     <MudSwitch T="bool"

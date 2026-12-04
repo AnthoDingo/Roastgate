@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Roastgate.Core.Certificates;
+using Roastgate.Core.Certificates.Acme.Dns;
 using Roastgate.Core.Settings;
 using Roastgate.Web.Services;
 
@@ -11,12 +12,14 @@ public partial class CertificatesView
     [Inject] private ICertificateService Certificates { get; set; } = null!;
     [Inject] private ICertificateCatalog Catalog { get; set; } = null!;
     [Inject] private ICertificateRenewalJob RenewalJob { get; set; } = null!;
+    [Inject] private DnsProviderStore DnsProviders { get; set; } = null!;
     [Inject] private AppSettingsService SettingsService { get; set; } = null!;
     [Inject] private CurrentUser User { get; set; } = null!;
     [Inject] private IDialogService Dialogs { get; set; } = null!;
     [Inject] private ISnackbar Snackbar { get; set; } = null!;
 
     private CertificateListing? _listing;
+    private IReadOnlyList<DnsProviderEntry>? _dnsProviders;
     private RenewalStatus? _status;
     private CertbotMode _mode = CertbotMode.Embedded;
     private string _domains = string.Empty;
@@ -38,6 +41,8 @@ public partial class CertificatesView
 
     private async Task LoadAsync()
     {
+        _dnsProviders = await DnsProviders.ListAsync();
+
         _listing = await Catalog.ListAsync();
         _status = await RenewalJob.GetStatusAsync();
     }
@@ -68,6 +73,24 @@ public partial class CertificatesView
         }
 
         await RunAsync(async () => Show(await Certificates.DeleteAsync(certificate.Name, await User.GetNameAsync())));
+    }
+
+    private async Task DeleteDnsProviderAsync(DnsProviderEntry entry)
+    {
+        bool? confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Delete " + entry.Name + "?",
+            "Its credentials are erased. Wildcard certificates of its zones can no longer be renewed.",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        await DnsProviders.DeleteAsync(entry.Id, await User.GetNameAsync());
+        Snackbar.Add($"{entry.Name} was deleted.", Severity.Success);
+        _dnsProviders = await DnsProviders.ListAsync();
     }
 
     private void Show(CertificateOperation operation)

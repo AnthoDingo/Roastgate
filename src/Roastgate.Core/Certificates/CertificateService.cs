@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Roastgate.Core.Certificates.Acme;
 using Roastgate.Core.Data.Interfaces;
 using Roastgate.Core.Hosting;
 using Roastgate.Core.Nginx;
@@ -7,7 +9,8 @@ using Roastgate.Core.Settings;
 namespace Roastgate.Core.Certificates;
 
 /// <summary>
-/// Drives certbot, the embedded one (run inside the container, on the shared <c>/etc/letsencrypt</c>) or the one on the host.
+/// Drives certbot, the embedded one (run inside the container, on the shared <c>/etc/letsencrypt</c>) or the one on the host,
+/// or the built-in ACME client (<see cref="AcmeIssuer"/>).
 /// Arguments are built here from validated values only, and never go through a shell.
 /// </summary>
 public sealed partial class CertificateService(
@@ -17,13 +20,17 @@ public sealed partial class CertificateService(
     ILocalExec localExec,
     ICertificateCatalog catalog,
     IConfigStore store,
-    IAuditLog audit
+    IAuditLog audit,
+    AcmeIssuer acme
 ) : ICertificateService
 {
     public static readonly TimeSpan CertbotTimeout = TimeSpan.FromMinutes(5);
 
     private const int MaximumDomains = 20;
     private const int MaximumAuditDetailLength = 2000;
+
+    /// <summary>The built-in client renews a certificate when it expires within this delay (certbot's default).</summary>
+    private static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -44,14 +51,18 @@ public sealed partial class CertificateService(
     {
         AppSettings settings = await settingsService.GetAsync(cancellationToken);
 
-        string? problem = ValidateIssue(request, settings);
+        string? problem = ValidateIssue(
+            request,
+            settings,
+            wildcards: settings.CertbotMode == CertbotMode.Builtin && await acme.SupportsWildcardsAsync(cancellationToken)
+        );
 
         if (problem is not null)
         {
             return new CertificateOperation(false, problem);
         }
 
-        string name = (request.CertName?.Trim()).NullIfEmpty() ?? request.Domains[0].ToLowerInvariant();
+        string name = (request.CertName?.Trim()).NullIfEmpty() ?? DefaultName(request.Domains[0]);
 
         List<string> arguments =
         [
@@ -91,7 +102,19 @@ public sealed partial class CertificateService(
 
         try
         {
-            HostCommandResult result = await RunCertbotAsync(settings, arguments, cancellationToken);
+            HostCommandResult result = settings.CertbotMode == CertbotMode.Builtin
+                ? await IssueBuiltinAsync(
+                    new AcmeCertificateRecord(
+                        name,
+                        request.Domains.Select((string domain) => domain.ToLowerInvariant()).ToList(),
+                        request.Staging,
+                        (request.Email?.Trim()).NullIfEmpty()
+                    ),
+                    request.DryRun,
+                    settings,
+                    cancellationToken
+                )
+                : await RunCertbotAsync(settings, arguments, cancellationToken);
 
             string action = request.DryRun ? "certbot.dry-run" : "certbot.issue";
 
@@ -101,7 +124,7 @@ public sealed partial class CertificateService(
             if (!result.Succeeded)
             {
                 return new CertificateOperation(false,
-                    "certbot could not issue the certificate. The output below says why.", result.CombinedOutput);
+                    "The certificate could not be issued. The output below says why.", result.CombinedOutput);
             }
 
             string message = request.DryRun
@@ -159,7 +182,10 @@ public sealed partial class CertificateService(
                 arguments.Add("--force-renewal");
             }
 
-            HostCommandResult result = await RunCertbotAsync(settings, arguments, cancellationToken);
+            HostCommandResult result = settings.CertbotMode == CertbotMode.Builtin
+                ? await RenewBuiltinAsync(name, force, before, settings, cancellationToken)
+                : await RunCertbotAsync(settings, arguments, cancellationToken);
+
             Dictionary<string, DateTimeOffset> after = await SnapshotAsync(cancellationToken);
 
             List<string> renewed = after
@@ -184,7 +210,7 @@ public sealed partial class CertificateService(
 
                 return new CertificateOperation(
                     false,
-                    "certbot could not renew the certificates. The output below says why.",
+                    "Roastgate could not renew the certificates. The output below says why.",
                     result.CombinedOutput
                 );
             }
@@ -270,6 +296,14 @@ public sealed partial class CertificateService(
 
         try
         {
+            if (settings.CertbotMode == CertbotMode.Builtin && acme.Manages(name))
+            {
+                acme.Delete(name, settings.LetsEncryptDirectory);
+                await audit.WriteAsync(actor, "certbot.delete", name, true, null, cancellationToken);
+
+                return new CertificateOperation(true, $"The certificate {name} was deleted.");
+            }
+
             HostCommandResult result = await RunCertbotAsync(
                 settings,
                 ["delete", "--cert-name", name, "--non-interactive"],
@@ -303,7 +337,15 @@ public sealed partial class CertificateService(
         }
     }
 
-    internal static string? ValidateIssue(IssueRequest request, AppSettings settings)
+    /// <summary>The first domain, lowercased; a leading *. becomes wildcard. (no * in directory names).</summary>
+    public static string DefaultName(string domain)
+    {
+        string lower = domain.ToLowerInvariant();
+
+        return lower.StartsWith("*.", StringComparison.Ordinal) ? "wildcard." + lower[2..] : lower;
+    }
+
+    internal static string? ValidateIssue(IssueRequest request, AppSettings settings, bool wildcards = false)
     {
         if (settings.CertbotMode == CertbotMode.Disabled)
         {
@@ -322,13 +364,16 @@ public sealed partial class CertificateService(
 
         foreach (string domain in request.Domains)
         {
-            if (domain.Contains('*', StringComparison.Ordinal))
+            if (domain.Contains('*', StringComparison.Ordinal) && !wildcards)
             {
                 return
-                    "Wildcard certificates need a DNS challenge, which Roastgate does not drive. Use a certificate per host name.";
+                    "Wildcard certificates need a DNS challenge: choose the built-in ACME client in the settings and add a DNS provider (Cloudflare, OVHcloud or Gandi) in Certificates > DNS providers.";
             }
 
-            if (domain.Length > 253 || !DomainPattern().IsMatch(domain))
+            // Only a leading "*." is a wildcard; any other * is refused by the pattern below.
+            string bare = domain.StartsWith("*.", StringComparison.Ordinal) ? domain[2..] : domain;
+
+            if (domain.Length > 253 || !DomainPattern().IsMatch(bare))
             {
                 return $"\"{domain}\" is not a valid public domain name.";
             }
@@ -362,6 +407,96 @@ public sealed partial class CertificateService(
         }
 
         return null;
+    }
+
+    /// <summary>One issuance with the built-in client, reported like a certbot run.</summary>
+    private async Task<HostCommandResult> IssueBuiltinAsync(
+        AcmeCertificateRecord record,
+        bool dryRun,
+        AppSettings settings,
+        CancellationToken cancellationToken
+    )
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(CertbotTimeout);
+
+        try
+        {
+            string log = await acme.IssueAsync(
+                record,
+                settings.LetsEncryptDirectory,
+                settings.AcmeWebroot,
+                dryRun,
+                timeout.Token
+            );
+
+            return new HostCommandResult(0, log, string.Empty, false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new HostCommandResult(1, string.Empty, "Let's Encrypt did not finish the validation in time.", true);
+        }
+        catch (Exception exception) when (
+            exception is AcmeException or HttpRequestException or IOException or UnauthorizedAccessException
+                or CryptographicException
+        )
+        {
+            return new HostCommandResult(1, string.Empty, exception.Message, false);
+        }
+    }
+
+    /// <summary>Renews the certificates the built-in client issued, when due (or all with <paramref name="force"/>).</summary>
+    private async Task<HostCommandResult> RenewBuiltinAsync(
+        string? name,
+        bool force,
+        Dictionary<string, DateTimeOffset> before,
+        AppSettings settings,
+        CancellationToken cancellationToken
+    )
+    {
+        if (name is not null && !acme.Manages(name))
+        {
+            return new HostCommandResult(1, string.Empty, $"{name} was not issued by the built-in ACME client.", false);
+        }
+
+        List<string> output = [];
+        List<string> errors = [];
+
+        foreach (AcmeCertificateRecord record in acme.ListRecords())
+        {
+            if (name is not null && record.Name != name)
+            {
+                continue;
+            }
+
+            if (
+                !force
+                && before.TryGetValue(record.Name, out DateTimeOffset notAfter)
+                && notAfter - DateTimeOffset.UtcNow > RenewBefore
+            )
+            {
+                output.Add($"{record.Name}: not due yet (expires {notAfter:yyyy-MM-dd}).");
+                continue;
+            }
+
+            HostCommandResult result = await IssueBuiltinAsync(record, dryRun: false, settings, cancellationToken);
+
+            if (result.Succeeded)
+            {
+                output.Add($"{record.Name}: renewed.");
+            }
+            else
+            {
+                errors.Add($"{record.Name}: {result.StandardError}");
+            }
+        }
+
+        return new HostCommandResult(
+            errors.Count == 0 ? 0 : 1,
+            string.Join(Environment.NewLine, output),
+            string.Join(Environment.NewLine, errors),
+            false
+        );
     }
 
     private Task<HostCommandResult> RunCertbotAsync(
