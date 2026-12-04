@@ -1,6 +1,8 @@
 @inherits LayoutComponentBase
 
-<MudThemeProvider Theme="RoastgateTheme.Theme" />
+<MudThemeProvider @ref="_themeProvider"
+                  Theme="RoastgateTheme.Theme"
+                  IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
@@ -23,6 +25,14 @@
         </MudText>
 
         <MudSpacer />
+
+        <MudTooltip Text="@ThemeLabel">
+            <MudIconButton Icon="@ThemeIcon"
+                           Color="Color.Inherit"
+                           Class="mr-2"
+                           OnClick="CycleThemeAsync"
+                           aria-label="@ThemeLabel" />
+        </MudTooltip>
 
         <AuthorizeView>
             <Authorized>

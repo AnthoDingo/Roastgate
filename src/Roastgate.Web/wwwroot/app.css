@@ -20,14 +20,14 @@ code {
 
 /* #ee8a26 on white is too faint for text links; use the darkest shade of the brand orange (~6:1). */
 a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
-    color: #9f560d;
+    color: var(--mud-palette-tertiary);
 }
 
 .rg-output {
     margin: 0.75rem 0 0;
     padding: 0.75rem;
-    background: #f6f7f8;
-    border: 1px solid #dadde1;
+    background: var(--mud-palette-background-gray);
+    border: 1px solid var(--mud-palette-lines-default);
     border-radius: 0.4rem;
     white-space: pre-wrap;
     overflow-x: auto;
@@ -208,7 +208,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
 .rg-editor {
     height: 60vh;
     min-height: 24rem;
-    border: 1px solid #dadde1;
+    border: 1px solid var(--mud-palette-lines-default);
     border-radius: 0.4rem;
     overflow: hidden;
 }
@@ -270,7 +270,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
 /* Backups: line by line comparison. */
 .rg-diff {
     margin-top: 0.5rem;
-    border: 1px solid #dadde1;
+    border: 1px solid var(--mud-palette-lines-default);
     border-radius: 0.4rem;
     overflow-x: auto;
     font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -287,7 +287,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
     width: 1.75rem;
     text-align: center;
     user-select: none;
-    color: #525860;
+    color: var(--mud-palette-text-secondary);
 }
 
 .rg-diff-added {
@@ -300,8 +300,8 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
 
 .rg-diff-skip {
     padding: 0.2rem 0.75rem;
-    color: #525860;
-    background: #f5f6f7;
+    color: var(--mud-palette-text-secondary);
+    background: var(--mud-palette-background-gray);
     font-style: italic;
 }
 
@@ -319,7 +319,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
     max-width: 100%;
     padding: 0.5rem;
     background: #ffffff;
-    border: 1px solid #dadde1;
+    border: 1px solid var(--mud-palette-lines-default);
     border-radius: 0.4rem;
 }
 
@@ -437,7 +437,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
     padding: 2rem 1.75rem 1.75rem;
     color: #1c1e21;
     background-color: #ffffff !important;
-    border: 1px solid #dadde1;
+    border: 1px solid var(--mud-palette-lines-default);
     border-radius: 0.8rem;
     /* The orange accent along the top edge follows the rounded corners. */
     box-shadow: inset 0 4px 0 #ee8a26, 0 12px 32px rgba(0, 0, 0, 0.22);
@@ -497,7 +497,7 @@ a:not(.mud-button-root):not(.mud-nav-link):not(.mud-link) {
 
 #components-reconnect-modal p {
     margin: 0;
-    color: #525860;
+    color: var(--mud-palette-text-secondary);
     font-size: 0.95rem;
     line-height: 1.45;
 }

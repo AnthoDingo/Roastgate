@@ -2,7 +2,7 @@ using MudBlazor;
 
 namespace Roastgate.Web.Theming;
 
-/// <summary>Light theme taken from the byteroast.fr (Docusaurus) palette.</summary>
+/// <summary>Light and dark themes taken from the byteroast.fr (Docusaurus) palette.</summary>
 public static class RoastgateTheme
 {
     public const string Primary = "#ee8a26";
@@ -47,6 +47,40 @@ public static class RoastgateTheme
             TableLines = Border,
             Divider = Border,
             DividerLight = "#ebedf0",
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = Primary,
+            PrimaryContrastText = Ink,
+            Secondary = "#606770",
+            SecondaryContrastText = "#ffffff",
+            // Links: a light shade of the brand orange, readable on the dark background.
+            Tertiary = "#f4b06c",
+            TertiaryContrastText = Ink,
+            Info = "#54c7ec",
+            InfoContrastText = Ink,
+            Success = "#3fbf3f",
+            SuccessContrastText = Ink,
+            Warning = "#ffba00",
+            WarningContrastText = Ink,
+            Error = "#ff6b6f",
+            ErrorContrastText = Ink,
+            Background = "#1b1b1d",
+            BackgroundGray = "#242526",
+            Surface = "#242526",
+            AppbarBackground = "#242526",
+            AppbarText = "#e3e3e3",
+            DrawerBackground = "#1b1b1d",
+            DrawerText = "#e3e3e3",
+            DrawerIcon = "#b0b3b8",
+            TextPrimary = "#e3e3e3",
+            TextSecondary = "#b0b3b8",
+            ActionDefault = "#b0b3b8",
+            LinesDefault = "#444950",
+            LinesInputs = "#606770",
+            TableLines = "#444950",
+            Divider = "#444950",
+            DividerLight = "#303846",
         },
         LayoutProperties = new LayoutProperties
         {
