@@ -355,6 +355,16 @@ public sealed partial class CertificateService(
             return "The e-mail address is not valid.";
         }
 
+        // Created when missing: with the embedded nginx (or without the compose bind) nothing else creates it.
+        try
+        {
+            Directory.CreateDirectory(settings.AcmeWebroot);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Reported just below.
+        }
+
         if (!Directory.Exists(settings.AcmeWebroot))
         {
             return

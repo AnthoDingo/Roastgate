@@ -18,11 +18,14 @@ RUN dotnet publish src/Roastgate.Web/Roastgate.Web.csproj -c Release -o /out \
     && test -f /out/wwwroot/_framework/blazor.web.js
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
-# util-linux gives nsenter, which runs nginx (and the host's certbot) in the host namespaces.
+# nginx is the embedded one, started by the entrypoint unless DISABLE_NGINX=true.
+# util-linux gives nsenter, which runs the host nginx (and the host's certbot) in the host namespaces (DISABLE_NGINX=true).
 # certbot is the embedded one, used when the host has none (or when the settings choose it).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends util-linux certbot \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends nginx util-linux certbot \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /usr/share/roastgate \
+    && cp -a /etc/nginx /usr/share/roastgate/nginx-default
 
 WORKDIR /app
 COPY --from=build /out .
@@ -31,11 +34,14 @@ COPY --from=build /out .
 RUN printf '#!/bin/sh\nexec /app/Roastgate.Web "$@"\n' > /usr/local/bin/roastgate \
     && chmod +x /usr/local/bin/roastgate
 
+COPY --chmod=755 scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+# DISABLE_NGINX=true: do not start the embedded nginx, drive the host one instead (ROASTGATE_HOST_EXEC=nsenter).
 ENV ASPNETCORE_HTTP_PORTS=8181 \
     ROASTGATE_DATA_DIR=/data \
-    ROASTGATE_HOST_EXEC=nsenter
+    DISABLE_NGINX=false
 
-# Roastgate needs root: nsenter into the host namespaces requires it.
+# Roastgate needs root: nginx binds 80/443, and nsenter into the host namespaces requires it.
 VOLUME /data
-EXPOSE 8181
-ENTRYPOINT ["/app/Roastgate.Web"]
+EXPOSE 80 443 8181
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

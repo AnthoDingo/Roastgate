@@ -19,6 +19,8 @@ services:
     ports:
       - "127.0.0.1:8181:8181"
     environment:
+      # Drive the host nginx instead of the one embedded in the image.
+      DISABLE_NGINX: "true"
       # Optional: fix the setup token instead of reading it from `docker logs roastgate` (16+ characters).
       # ROASTGATE_SETUP_TOKEN: "change-me-to-a-long-random-value"
       # Set to "true" when you reach Roastgate through HTTPS (marks the session cookie Secure).

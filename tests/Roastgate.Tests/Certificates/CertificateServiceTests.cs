@@ -217,7 +217,7 @@ public sealed class CertificateServiceTests
     }
 
     [Fact]
-    public async Task A_missing_webroot_is_explained_before_certbot_is_started()
+    public async Task A_missing_webroot_is_created_before_certbot_is_started()
     {
         Setup setup = await CreateAsync(createWebroot: false);
         
@@ -225,9 +225,8 @@ public sealed class CertificateServiceTests
 
         CertificateOperation result = await setup.Service.IssueAsync(Request("a.example.com"), "admin");
 
-        Assert.False(result.Succeeded);
-        Assert.Contains("webroot", result.Message);
-        Assert.Empty(setup.Local.Calls);
+        Assert.True(result.Succeeded, result.Message);
+        Assert.True(Directory.Exists(Path.Combine(nginx.Root, "acme")));
     }
 
     [Fact]
