@@ -23,7 +23,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # certbot is the embedded one, used when the host has none (or when the settings choose it).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nginx util-linux certbot \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /usr/share/roastgate \
+    && cp -a /etc/nginx /usr/share/roastgate/nginx-default
 
 WORKDIR /app
 COPY --from=build /out .

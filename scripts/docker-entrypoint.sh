@@ -9,6 +9,12 @@ case "$(echo "${DISABLE_NGINX:-false}" | tr '[:upper:]' '[:lower:]')" in
         ;;
     *)
         export ROASTGATE_HOST_EXEC="${ROASTGATE_HOST_EXEC:-direct}"
+        # An empty /etc/nginx (a new bind mount) gets the image's default configuration, so nginx can start.
+        if [ ! -f /etc/nginx/nginx.conf ]; then
+            echo "/etc/nginx is empty: copying the default nginx configuration" >&2
+            cp -a /usr/share/roastgate/nginx-default/. /etc/nginx/
+        fi
+        mkdir -p /var/log/nginx /var/www/certbot
         nginx -t
         # Supervisor: restart nginx whenever its master process exits (crash, or `nginx -s stop`).
         # `nginx -s reload` keeps the same master, so it does not trigger a restart.
