@@ -23,6 +23,14 @@
             Reload nginx
         </MudButton>
 
+        @if (Area == ConfigArea.ReverseProxies)
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Href="/reverse-proxies/npm-import">
+                Import from NPM
+            </MudButton>
+        }
+
         <MudButton Variant="Variant.Outlined"
                    Href="@Info.EditUrl(null)">
             New from raw text
@@ -95,7 +103,7 @@
     <RowTemplate>
         <MudTd DataLabel="Name">
             <a href="@OpenUrl(context)">
-                @context.Name
+                @DisplayName(context.Name)
             </a>
 
             @if (context.Wizard)

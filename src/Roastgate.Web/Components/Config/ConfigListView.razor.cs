@@ -108,6 +108,12 @@ public partial class ConfigListView
         }
     }
 
+    /// <summary>Wildcard sites are saved as wildcard.example.com (no * in file names): shown as *.example.com.</summary>
+    private static string DisplayName(string name)
+    {
+        return name.StartsWith("wildcard.", StringComparison.Ordinal) ? "*." + name["wildcard.".Length..] : name;
+    }
+
     private static string FormatSize(long bytes)
     {
         return bytes < 1024
