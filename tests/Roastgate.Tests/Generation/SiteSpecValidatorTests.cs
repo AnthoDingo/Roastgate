@@ -674,4 +674,45 @@ public sealed class SiteSpecValidatorTests
             )
         );
     }
+
+    [Fact]
+    public void Single_sign_on_needs_a_valid_address_without_a_path()
+    {
+        SsoOptions sso = new() { Provider = SsoProvider.Google, Url = "http://127.0.0.1:4180" };
+
+        Assert.Empty(SiteSpecValidator.Validate(Proxy() with { Sso = sso }));
+        Assert.True(HasProblem(Proxy() with { Sso = sso with { Url = "not a url" } }, "Sso.Url"));
+        Assert.True(HasProblem(Proxy() with { Sso = sso with { Url = "http://127.0.0.1:4180/" } }, "Sso.Url"));
+        Assert.True(HasProblem(Proxy() with { Sso = sso with { Url = "http://x;deny all" } }, "Sso.Url"));
+
+        // Provider None ignores the rest.
+        Assert.Empty(SiteSpecValidator.Validate(Proxy() with { Sso = new SsoOptions { Url = "junk" } }));
+    }
+
+    [Theory]
+    [InlineData("/api/health;")]
+    [InlineData("/a { return 200; }")]
+    [InlineData("/a b")]
+    [InlineData("api")]
+    [InlineData("/")]
+    [InlineData("/oauth2/x")]
+    public void Single_sign_on_refuses_unsafe_skip_paths(string path)
+    {
+        SsoOptions sso = new() { Provider = SsoProvider.Oidc, Url = "http://127.0.0.1:4180", SkipPaths = [path] };
+
+        Assert.True(HasProblem(Proxy() with { Sso = sso }, "Sso.SkipPaths"));
+    }
+
+    [Fact]
+    public void Single_sign_on_refuses_a_skip_path_listed_twice()
+    {
+        SsoOptions sso = new()
+        {
+            Provider = SsoProvider.Oidc,
+            Url = "http://127.0.0.1:4180",
+            SkipPaths = ["/api/health", "/api/health"],
+        };
+
+        Assert.True(HasProblem(Proxy() with { Sso = sso }, "Sso.SkipPaths"));
+    }
 }

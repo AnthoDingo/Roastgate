@@ -25,6 +25,9 @@ public sealed record SiteSpec
 
     public int? ProxyTimeoutSeconds { get; init; }
 
+    /// <summary>Single sign-on in front of the upstream, or null (or provider None) to let everyone through.</summary>
+    public SsoOptions? Sso { get; init; }
+
     // ---- Static site ----
 
     public string RootDirectory { get; init; } = string.Empty;

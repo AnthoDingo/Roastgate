@@ -41,6 +41,12 @@ public static class SiteGenerator
     {
         int port = tls ? spec.HttpsPort : spec.HttpPort;
 
+        // Only the server block that proxies the upstream asks for a sign-in; a redirect to HTTPS does not.
+        SsoOptions? sso = !redirect && spec.Kind == SiteKind.ReverseProxy &&
+                          spec.Sso is { Provider: not SsoProvider.None } options
+            ? options
+            : null;
+
         writer.Open("server");
 
         string parameters = tls ? (spec.Http2 && !context.UsesHttp2Directive ? " ssl http2" : " ssl") : string.Empty;
@@ -67,11 +73,16 @@ public static class SiteGenerator
             writer.Line("ssl_protocols TLSv1.2 TLSv1.3;");
         }
 
-        WriteAccess(writer, spec, context);
+        WriteAccess(writer, spec, context, sso is not null);
 
         if (!redirect)
         {
             WriteLimitsAndHeaders(writer, spec, tls);
+        }
+
+        if (sso is not null)
+        {
+            WriteSsoServerLines(writer, sso);
         }
 
         if (spec.ServeAcmeChallenge)
@@ -82,6 +93,11 @@ public static class SiteGenerator
             if (spec.Whitelists.Count > 0)
             {
                 writer.Line("allow all;");
+            }
+
+            if (sso is not null)
+            {
+                writer.Line("auth_request off;");
             }
 
             writer.Line($"root {context.AcmeWebroot};");
@@ -109,7 +125,18 @@ public static class SiteGenerator
 
             if (spec.Kind == SiteKind.ReverseProxy)
             {
-                WriteProxyLocation(writer, spec, upgradeVariable);
+                if (sso is not null)
+                {
+                    WriteSsoLocations(writer, sso);
+
+                    foreach (string path in sso.SkipPaths)
+                    {
+                        WriteProxyLocation(writer, spec, upgradeVariable, path, null);
+                        writer.Blank();
+                    }
+                }
+
+                WriteProxyLocation(writer, spec, upgradeVariable, "/", sso);
             }
             else
             {
@@ -120,7 +147,7 @@ public static class SiteGenerator
         writer.Close();
     }
 
-    private static void WriteAccess(NginxWriter writer, SiteSpec spec, GenerationContext context)
+    private static void WriteAccess(NginxWriter writer, SiteSpec spec, GenerationContext context, bool sso)
     {
         if (spec.Whitelists.Count == 0)
         {
@@ -155,6 +182,12 @@ public static class SiteGenerator
         writer.Blank();
         writer.Open("location @rg_denied");
         writer.Line("allow all;");
+
+        if (sso)
+        {
+            writer.Line("auth_request off;");
+        }
+
         writer.Line(deniedReturn);
         writer.Close();
     }
@@ -194,10 +227,23 @@ public static class SiteGenerator
         }
     }
 
-    private static void WriteProxyLocation(NginxWriter writer, SiteSpec spec, string upgradeVariable)
+    /// <summary>
+    /// Writes a location that proxies to the upstream: the main one (<paramref name="path"/> /, signed in through
+    /// <paramref name="sso"/> when there is one), or a path that skips the sign-in (<paramref name="sso"/> null).
+    /// </summary>
+    private static void WriteProxyLocation(NginxWriter writer, SiteSpec spec, string upgradeVariable, string path,
+        SsoOptions? sso)
     {
-        writer.Open("location /");
-        writer.Line($"proxy_pass {spec.Upstream};");
+        bool main = path == "/";
+
+        writer.Open($"location {path}");
+
+        if (!main)
+        {
+            writer.Line("auth_request off;");
+        }
+
+        writer.Line($"proxy_pass {ProxyPassTarget(spec.Upstream, path)};");
         writer.Line("proxy_http_version 1.1;");
 
         if (spec.Upstream.StartsWith("https://", StringComparison.Ordinal))
@@ -223,12 +269,120 @@ public static class SiteGenerator
             writer.Line($"proxy_send_timeout {timeout}s;");
         }
 
-        if (!string.IsNullOrWhiteSpace(spec.ExtraLocationDirectives))
+        if (sso is { PassUserHeaders: true })
+        {
+            WriteSsoUserHeaders(writer, sso);
+        }
+
+        if (main && !string.IsNullOrWhiteSpace(spec.ExtraLocationDirectives))
         {
             writer.Lines(spec.ExtraLocationDirectives);
         }
 
         writer.Close();
+    }
+
+    /// <summary>
+    /// The proxy_pass of a location. With a path in the upstream, nginx replaces the location prefix by that path, so
+    /// a location other than / must append its own path to keep the request where it was going.
+    /// </summary>
+    private static string ProxyPassTarget(string upstream, string path)
+    {
+        int pathStart = upstream.IndexOf('/', upstream.IndexOf("://", StringComparison.Ordinal) + 3);
+
+        return pathStart < 0 ? upstream : upstream + path.TrimStart('/');
+    }
+
+    private static void WriteSsoServerLines(NginxWriter writer, SsoOptions sso)
+    {
+        // At server level, so that every location (the extra directives included) asks for a sign-in unless it turns
+        // it off.
+        writer.Blank();
+
+        if (sso.Provider == SsoProvider.AuthentikOutpost)
+        {
+            writer.Line("auth_request /outpost.goauthentik.io/auth/nginx;");
+            writer.Line("error_page 401 = @goauthentik_proxy_signin;");
+        }
+        else
+        {
+            // /oauth2/start sends the visitor to the identity provider and back to X-Auth-Request-Redirect, which is
+            // $request_uri: the original request, as an internal redirect does not change it.
+            writer.Line("auth_request /oauth2/auth;");
+            writer.Line("error_page 401 = /oauth2/start;");
+        }
+    }
+
+    private static void WriteSsoLocations(NginxWriter writer, SsoOptions sso)
+    {
+        if (sso.Provider == SsoProvider.AuthentikOutpost)
+        {
+            writer.Open("location /outpost.goauthentik.io");
+            writer.Line("auth_request off;");
+            writer.Line($"proxy_pass {sso.Url}/outpost.goauthentik.io;");
+            writer.Line("proxy_set_header Host $host;");
+            writer.Line("proxy_set_header X-Original-URL $scheme://$http_host$request_uri;");
+            writer.Line("proxy_set_header Content-Length \"\";");
+            writer.Line("proxy_pass_request_body off;");
+            writer.Close();
+            writer.Blank();
+
+            writer.Open("location @goauthentik_proxy_signin");
+            writer.Line("auth_request off;");
+            writer.Line("return 302 /outpost.goauthentik.io/start?rd=$scheme://$http_host$request_uri;");
+            writer.Close();
+            writer.Blank();
+
+            return;
+        }
+
+        writer.Open("location /oauth2/");
+        writer.Line("auth_request off;");
+        writer.Line($"proxy_pass {sso.Url};");
+        writer.Line("proxy_set_header Host $host;");
+        writer.Line("proxy_set_header X-Real-IP $remote_addr;");
+        writer.Line("proxy_set_header X-Forwarded-Proto $scheme;");
+        writer.Line("proxy_set_header X-Auth-Request-Redirect $request_uri;");
+        writer.Close();
+        writer.Blank();
+
+        writer.Open("location = /oauth2/auth");
+        writer.Line("auth_request off;");
+        writer.Line($"proxy_pass {sso.Url};");
+        writer.Line("proxy_set_header Host $host;");
+        writer.Line("proxy_set_header X-Real-IP $remote_addr;");
+        writer.Line("proxy_set_header X-Forwarded-Proto $scheme;");
+        writer.Line("proxy_set_header X-Forwarded-Uri $request_uri;");
+        writer.Line("proxy_set_header Content-Length \"\";");
+        writer.Line("proxy_pass_request_body off;");
+        writer.Close();
+        writer.Blank();
+    }
+
+    private static void WriteSsoUserHeaders(NginxWriter writer, SsoOptions sso)
+    {
+        if (sso.Provider == SsoProvider.AuthentikOutpost)
+        {
+            string[] names = ["username", "groups", "email", "name", "uid"];
+
+            foreach (string name in names)
+            {
+                writer.Line($"auth_request_set $authentik_{name} $upstream_http_x_authentik_{name};");
+            }
+
+            foreach (string name in names)
+            {
+                writer.Line($"proxy_set_header X-authentik-{name} $authentik_{name};");
+            }
+
+            return;
+        }
+
+        // oauth2-proxy sends these with --set-xauthrequest.
+        writer.Line("auth_request_set $rg_sso_user $upstream_http_x_auth_request_user;");
+        writer.Line("auth_request_set $rg_sso_email $upstream_http_x_auth_request_email;");
+        writer.Line("proxy_set_header X-User $rg_sso_user;");
+        writer.Line("proxy_set_header X-Email $rg_sso_email;");
     }
 
     private static void WriteStaticLocations(NginxWriter writer, SiteSpec spec)

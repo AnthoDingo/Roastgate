@@ -50,6 +50,11 @@ public partial class SiteWizardView
 
     private AreaInfo Info => AreaInfo.For(Area);
 
+    /// <summary>The SSO tab only exists for reverse proxies, so the Preview tab moves with it.</summary>
+    private int PreviewTab => _kind == SiteKind.ReverseProxy ? 5 : 4;
+
+    private string? OAuth2ProxyCommandText => OAuth2ProxyCommand.For(ToSpec());
+
     private IReadOnlyList<SpecProblem> Problems => SiteSpecValidator.Validate(ToSpec());
 
     private string? FirstDomain => ParseNames(_form.ServerNames).FirstOrDefault();
@@ -178,6 +183,19 @@ public partial class SiteWizardView
             ExtraLocationDirectives = spec.ExtraLocationDirectives ?? string.Empty,
         };
 
+        if (spec.Sso is { } sso)
+        {
+            _form.SsoProvider = sso.Provider;
+            _form.SsoUrl = sso.Url;
+            _form.SsoTenantId = sso.TenantId ?? string.Empty;
+            _form.SsoIssuerUrl = sso.IssuerUrl ?? string.Empty;
+            _form.SsoClientId = sso.ClientId ?? string.Empty;
+            _form.SsoEmailDomains = string.Join('\n', sso.EmailDomains);
+            _form.SsoAllowedGroups = string.Join('\n', sso.AllowedGroups);
+            _form.SsoSkipPaths = string.Join('\n', sso.SkipPaths);
+            _form.SsoPassUserHeaders = sso.PassUserHeaders;
+        }
+
         if (spec.FancyIndex is { } options)
         {
             _form.FancyIndexEnabled = true;
@@ -241,6 +259,20 @@ public partial class SiteWizardView
             ExtraLocationDirectives = string.IsNullOrWhiteSpace(_form.ExtraLocationDirectives)
                 ? null
                 : _form.ExtraLocationDirectives,
+            Sso = _form.SsoProvider != SsoProvider.None && _kind == SiteKind.ReverseProxy
+                ? new SsoOptions
+                {
+                    Provider = _form.SsoProvider,
+                    Url = _form.SsoUrl.Trim(),
+                    TenantId = NullIfBlank(_form.SsoTenantId),
+                    IssuerUrl = NullIfBlank(_form.SsoIssuerUrl),
+                    ClientId = NullIfBlank(_form.SsoClientId),
+                    EmailDomains = ParseNames(_form.SsoEmailDomains),
+                    AllowedGroups = ParseLines(_form.SsoAllowedGroups),
+                    SkipPaths = ParseLines(_form.SsoSkipPaths),
+                    PassUserHeaders = _form.SsoPassUserHeaders,
+                }
+                : null,
             FancyIndex = _form.FancyIndexEnabled && _kind == SiteKind.StaticSite
                 ? new FancyIndexOptions
                 {
@@ -274,6 +306,17 @@ public partial class SiteWizardView
     private static List<string> ParseNames(string text)
     {
         return text.Split([' ', '\t', '\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    /// <summary>One value per line. Unlike <see cref="ParseNames"/>, a ; stays in the value so the validator sees it.</summary>
+    private static List<string> ParseLines(string text)
+    {
+        return text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    }
+
+    private static string? NullIfBlank(string text)
+    {
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
     /// <summary>The message for a field, once the user has typed something in it or tried to save.</summary>
@@ -398,15 +441,15 @@ public partial class SiteWizardView
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // The preview tab is generated when it is opened, and again whenever the form changed since.
-        if (_tab == 4 && _previewedTab != 4)
+        if (_tab == PreviewTab && _previewedTab != PreviewTab)
         {
-            _previewedTab = 4;
+            _previewedTab = PreviewTab;
             _result = null; // an old "nothing was saved" would be misleading once the form has been corrected
             _preview = await Wizard.PreviewAsync(Area, EffectiveName, ToSpec());
 
             StateHasChanged();
         }
-        else if (_tab != 4)
+        else if (_tab != PreviewTab)
         {
             _previewedTab = -1;
         }
@@ -507,5 +550,14 @@ public partial class SiteWizardView
         public string FancyIndexFooter { get; set; } = string.Empty;
         public string FancyIndexCssHref { get; set; } = string.Empty;
         public string FancyIndexIgnore { get; set; } = string.Empty;
+        public SsoProvider SsoProvider { get; set; } = SsoProvider.None;
+        public string SsoUrl { get; set; } = string.Empty;
+        public string SsoTenantId { get; set; } = string.Empty;
+        public string SsoIssuerUrl { get; set; } = string.Empty;
+        public string SsoClientId { get; set; } = string.Empty;
+        public string SsoEmailDomains { get; set; } = string.Empty;
+        public string SsoAllowedGroups { get; set; } = string.Empty;
+        public string SsoSkipPaths { get; set; } = string.Empty;
+        public bool SsoPassUserHeaders { get; set; } = true;
     }
 }
