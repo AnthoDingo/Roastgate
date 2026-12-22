@@ -2,6 +2,9 @@ namespace Roastgate.Core.Nginx;
 
 public interface IConfigStore
 {
+    /// <summary>Raised after every change that was kept.</summary>
+    event Action? Changed;
+
     Task<ConfigListing> ListAsync(ConfigArea area, CancellationToken cancellationToken = default);
 
     Task<ConfigFile?> ReadAsync(ConfigArea area, string name, CancellationToken cancellationToken = default);

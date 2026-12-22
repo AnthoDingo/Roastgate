@@ -1,6 +1,7 @@
 using Roastgate.Core.Hosting;
 using Roastgate.Core.Nginx.Modules;
 using Roastgate.Core.Nginx.Parsing;
+using Roastgate.Core.Sso;
 
 namespace Roastgate.Core.Nginx.Generation;
 
@@ -21,12 +22,16 @@ public interface ISiteWizardService
     /// <summary>
     /// Validates, generates and saves through the usual backup, test, rollback and reload cycle.
     /// </summary>
+    /// <param name="secrets">
+    /// For a site behind oauth2-proxy. An empty one keeps the stored one; an empty cookie secret is generated.
+    /// </param>
     Task<ConfigResult> SaveAsync(
         ConfigArea area,
         string name,
         SiteSpec spec,
         bool reload,
         string actor,
+        OAuth2ProxySecrets? secrets = null,
         CancellationToken cancellationToken = default
     );
 

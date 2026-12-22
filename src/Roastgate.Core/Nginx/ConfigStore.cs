@@ -22,6 +22,8 @@ public sealed class ConfigStore(
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly UTF8Encoding Utf8WithoutBom = new(false);
 
+    public event Action? Changed;
+
     // ---- Reading ------------------------------------------------------------------------
 
     public async Task<ConfigListing> ListAsync(ConfigArea area, CancellationToken cancellationToken = default)
@@ -423,7 +425,12 @@ public sealed class ConfigStore(
             ConfigResult result = await RunCycleAsync(apply, undo, reload, successMessage, cancellationToken);
         
             await audit.WriteAsync(actor, action, target, result.Succeeded, Truncate(result.NginxOutput ?? result.Message), cancellationToken);
-            
+
+            if (result.Succeeded)
+            {
+                Changed?.Invoke();
+            }
+
             return result;
         }
         finally

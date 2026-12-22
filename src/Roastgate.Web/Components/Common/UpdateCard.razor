@@ -1,0 +1,58 @@
+<MudCard Outlined="true"
+         Class="@Class">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">
+                Updates
+            </MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+
+    <MudCardContent>
+        @if (_status is null)
+        {
+            <MudProgressCircular Indeterminate="true"
+                                 Size="Size.Small" />
+        }
+        else
+        {
+            <MudAlert Severity="@StatusSeverity"
+                      Dense="true">
+                @switch (_status)
+                {
+                    case { UpdateAvailable: true }:
+                        <text>Version @_status.Latest is available. You are running @_status.Current.</text>
+                        break;
+                    case { UpdateAvailable: false }:
+                        <text>Roastgate is up to date (@_status.Current).</text>
+                        break;
+                    case { Latest: not null }:
+                        <text>The latest version is @_status.Latest. This build (@_status.Current) has no version number to compare.</text>
+                        break;
+                    default:
+                        <text>Could not check for a new version on GitHub. You are running @_status.Current.</text>
+                        break;
+                }
+            </MudAlert>
+
+            @if (_status.UpdateAvailable == true)
+            {
+                <MudText Typo="Typo.body2"
+                         Color="Color.Secondary"
+                         Class="mt-2">
+                    Roastgate never updates itself: <a href="@ChangesUrl"
+                                                       target="_blank"
+                                                       rel="noopener noreferrer">see what changed</a>, then update the container yourself.
+                </MudText>
+            }
+        }
+    </MudCardContent>
+
+    <MudCardActions Class="rg-card-actions">
+        <MudButton Variant="Variant.Outlined"
+                   OnClick="() => CheckAsync(true)"
+                   Disabled="_status is null">
+            Check again
+        </MudButton>
+    </MudCardActions>
+</MudCard>

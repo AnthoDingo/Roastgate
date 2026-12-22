@@ -593,7 +593,7 @@
             <MudTabPanel Text="SSO">
                 <MudText Class="mb-2">
                     Ask visitors to sign in before they reach the site. nginx checks every request with an
-                    authentication service that you run yourself (oauth2-proxy, or the Authentik outpost).
+                    authentication service: an oauth2-proxy that Roastgate runs for this site, or your Authentik outpost.
                 </MudText>
 
                 <MudSelect T="SsoProvider"
@@ -615,19 +615,19 @@
                 {
                     bool outpost = _form.SsoProvider == SsoProvider.AuthentikOutpost;
 
-                    <MudTextField T="string"
-                                  Label="@(outpost ? "Authentik outpost address" : "oauth2-proxy address")"
-                                  Variant="Variant.Outlined"
-                                  Class="mb-4"
-                                  Immediate="true"
-                                  Placeholder="@(outpost ? "http://authentik-outpost:9000" : "http://127.0.0.1:4180")"
-                                  Error="@(ErrorFor("Sso.Url", _form.SsoUrl) is not null)"
-                                  ErrorText="@ErrorFor("Sso.Url", _form.SsoUrl)"
-                                  HelperText="Where nginx reaches the authentication service, without a path."
-                                  @bind-Value="_form.SsoUrl"/>
-
                     @if (outpost)
                     {
+                        <MudTextField T="string"
+                                      Label="Authentik outpost address"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      Immediate="true"
+                                      Placeholder="http://authentik-outpost:9000"
+                                      Error="@(ErrorFor("Sso.Url", _form.SsoUrl) is not null)"
+                                      ErrorText="@ErrorFor("Sso.Url", _form.SsoUrl)"
+                                      HelperText="Where nginx reaches the outpost, without a path."
+                                      @bind-Value="_form.SsoUrl"/>
+
                         <MudAlert Severity="Severity.Info"
                                   Dense="true"
                                   Class="mb-4">
@@ -637,6 +637,16 @@
                     }
                     else
                     {
+                        @if (_externalOAuth2Proxy)
+                        {
+                            <MudAlert Severity="Severity.Warning"
+                                      Dense="true"
+                                      Class="mb-4">
+                                This site uses an oauth2-proxy that you run yourself. Saving from here replaces it with
+                                one that Roastgate runs: you can then stop yours.
+                            </MudAlert>
+                        }
+
                         @if (_form.SsoProvider == SsoProvider.EntraId)
                         {
                             <MudTextField T="string"
@@ -645,6 +655,8 @@
                                           Class="mb-4"
                                           Immediate="true"
                                           Placeholder="00000000-0000-0000-0000-000000000000"
+                                          Error="@(ErrorFor("Sso.TenantId", _form.SsoTenantId) is not null)"
+                                          ErrorText="@ErrorFor("Sso.TenantId", _form.SsoTenantId)"
                                           @bind-Value="_form.SsoTenantId"/>
                         }
 
@@ -656,6 +668,8 @@
                                           Class="mb-4"
                                           Immediate="true"
                                           Placeholder="@(_form.SsoProvider == SsoProvider.Keycloak ? "https://keycloak.example.com/realms/main" : "https://auth.example.com/application/o/app/")"
+                                          Error="@(ErrorFor("Sso.IssuerUrl", _form.SsoIssuerUrl) is not null)"
+                                          ErrorText="@ErrorFor("Sso.IssuerUrl", _form.SsoIssuerUrl)"
                                           @bind-Value="_form.SsoIssuerUrl"/>
                         }
 
@@ -664,8 +678,36 @@
                                       Variant="Variant.Outlined"
                                       Class="mb-4"
                                       Immediate="true"
-                                      HelperText="The client secret is never asked for nor stored: put it in the command below yourself."
+                                      Error="@(ErrorFor("Sso.ClientId", _form.SsoClientId) is not null)"
+                                      ErrorText="@ErrorFor("Sso.ClientId", _form.SsoClientId)"
                                       @bind-Value="_form.SsoClientId"/>
+
+                        <MudTextField T="string"
+                                      Label="Client secret"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      InputType="InputType.Password"
+                                      autocomplete="off"
+                                      Placeholder="@(_hasStoredSecrets ? "Unchanged (stored encrypted)" : null)"
+                                      HelperText="Encrypted before it is stored, never written to the nginx file and never shown again."
+                                      @bind-Value="_form.SsoClientSecret"/>
+
+                        <MudTextField T="string"
+                                      Label="Cookie secret"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      InputType="InputType.Password"
+                                      autocomplete="off"
+                                      Placeholder="@(_hasStoredSecrets ? "Unchanged (stored encrypted)" : null)"
+                                      HelperText="Encrypts the session cookies: 16, 24 or 32 bytes. Leave it empty to generate one."
+                                      @bind-Value="_form.SsoCookieSecret"/>
+
+                        <MudAlert Severity="Severity.Info"
+                                  Dense="true"
+                                  Class="mb-4">
+                            Redirect URL to register with the identity provider:
+                            <strong>@(OAuth2ProxyArguments.RedirectUrl(ToSpec()) ?? "enter a domain name first")</strong>
+                        </MudAlert>
 
                         <MudTextField T="string"
                                       Label="Allowed email domains"
@@ -705,23 +747,6 @@
                                Color="Color.Primary"
                                Label="@(outpost ? "Pass the user to the upstream (X-authentik-username, -email, -groups...)" : "Pass the user to the upstream (X-User, X-Email)")"
                                @bind-Value="_form.SsoPassUserHeaders"/>
-
-                    @if (OAuth2ProxyCommandText is { } command)
-                    {
-                        <MudText Typo="Typo.subtitle2"
-                                 Class="mt-4 mb-2">
-                            Run oauth2-proxy with
-                        </MudText>
-
-                        <MudText Typo="Typo.body2"
-                                 Color="Color.Secondary"
-                                 Class="mb-2">
-                            Not written to nginx: replace the placeholders, and register the redirect URL with the
-                            identity provider.
-                        </MudText>
-
-                        <pre class="rg-output">@command</pre>
-                    }
                 }
             </MudTabPanel>
         }

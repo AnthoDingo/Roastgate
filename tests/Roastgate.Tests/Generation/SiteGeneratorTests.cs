@@ -885,26 +885,27 @@ public sealed class SiteGeneratorTests
     }
 
     [Fact]
-    public void The_oauth2_proxy_command_never_contains_a_secret()
+    public void The_oauth2_proxy_arguments_match_the_site()
     {
         SsoOptions sso = new()
         {
             Provider = SsoProvider.EntraId,
-            Url = "http://127.0.0.1:4180",
+            Managed = true,
+            Url = "http://127.0.0.1:23456",
             TenantId = "tenant-1",
             ClientId = "client-1",
             EmailDomains = ["example.com"],
         };
 
-        string? command = OAuth2ProxyCommand.For(HttpsProxy() with { Sso = sso });
+        IReadOnlyList<string> arguments = OAuth2ProxyArguments.For(HttpsProxy() with { Sso = sso });
 
-        Assert.NotNull(command);
-        Assert.Contains("--provider=entra-id", command);
-        Assert.Contains("--oidc-issuer-url=https://login.microsoftonline.com/tenant-1/v2.0", command);
-        Assert.Contains("--client-secret=<client-secret>", command);
-        Assert.Contains("--redirect-url=https://a.example.com/oauth2/callback", command);
-        Assert.Contains("--email-domain=example.com", command);
-        Assert.Null(OAuth2ProxyCommand.For(
+        Assert.Contains("--http-address=127.0.0.1:23456", arguments);
+        Assert.Contains("--provider=entra-id", arguments);
+        Assert.Contains("--oidc-issuer-url=https://login.microsoftonline.com/tenant-1/v2.0", arguments);
+        Assert.Contains("--redirect-url=https://a.example.com/oauth2/callback", arguments);
+        Assert.Contains("--email-domain=example.com", arguments);
+        Assert.DoesNotContain(arguments, argument => argument.Contains("secret", StringComparison.Ordinal));
+        Assert.Throws<ArgumentException>(() => OAuth2ProxyArguments.For(
             HttpsProxy() with { Sso = sso with { Provider = SsoProvider.AuthentikOutpost } }));
     }
 

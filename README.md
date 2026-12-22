@@ -179,6 +179,10 @@ are atomic (temporary file, then rename) and keep the original file permissions.
 - **Whitelists**: strict IPv4, IPv6 and CIDR validation, and the list of configs that use each one. Visitors outside a
   whitelist get a 403 by default; the wizard can answer a 404, close the connection (444) or redirect (302) instead.
   [Read more](https://byteroast.fr/docs/roastgate/whitelists)
+- **Single sign-on**: put a reverse proxy behind Microsoft Entra ID, Authentik, Keycloak, Google, GitHub or any OpenID
+  Connect provider. Roastgate runs one [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) for each of these
+  sites, on `127.0.0.1` and a random port chosen when the site is first saved. They start with the container, restart
+  when they exit, and log to `docker logs roastgate`. Authentik's own outpost is supported too.
 - **Certificates**: get, renew and delete Let's Encrypt certificates, with the embedded certbot or the one of the host,
   and a dry run before issuing. [Read more](https://byteroast.fr/docs/roastgate/certificates)
 - **Backups and restore**: the 30 most recent versions of each file are kept, can be compared line by line and
@@ -186,6 +190,8 @@ are atomic (temporary file, then rename) and keep the original file permissions.
 - **Traffic map**: where the requests of the last 24 hours come from, read from the nginx access logs (current,
   rotated and gzipped) and placed on a world map with the free [DB-IP](https://db-ip.com) city database. Set
   `ROASTGATE_GEOIP_AUTO_UPDATE=true` to download it and refresh it every month.
+- **Update check**: the dashboard compares the running version with the tags of the GitHub repository (at most every 6
+  hours, when the page is opened). It only tells you: updating stays manual.
 - **Account security**: two-factor authentication (TOTP), passkeys, and rate-limited sign-in.
   [Read more](https://byteroast.fr/docs/roastgate/account-security)
 - **Settings**: the paths and options chosen at setup, and the password. [Read more](https://byteroast.fr/docs/roastgate/settings-and-configuration)
@@ -210,8 +216,8 @@ in practice, root on the host. Treat it accordingly:
   and open browser tabs are rechecked every 30 seconds). `roastgate reset-password` does the same, so it is also the
   answer to a stolen session.
 - Every sign-in, failure and config change is written to the audit log.
-- The `/data` volume holds the database **and the keys that encrypt session cookies**. On Linux those keys are stored
-  unencrypted, so keep `/data` readable by root only.
+- The `/data` volume holds the database **and the keys that encrypt session cookies and the single sign-on secrets**.
+  On Linux those keys are stored unencrypted, so keep `/data` readable by root only.
 - Turn on [two-factor authentication and passkeys](https://byteroast.fr/docs/roastgate/account-security) in the settings.
 
 

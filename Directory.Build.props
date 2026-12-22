@@ -6,6 +6,8 @@
     <!-- Makes the .editorconfig style rules (no `var`) fail the build instead of staying IDE-only hints. -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <WarningsAsErrors>nullable</WarningsAsErrors>
+    <!-- The Docker build overrides it with -p:InformationalVersion, from the git tag. -->
+    <InformationalVersion>dev</InformationalVersion>
   </PropertyGroup>
 
 </Project>

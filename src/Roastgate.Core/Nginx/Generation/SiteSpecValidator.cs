@@ -204,6 +204,11 @@ public static partial class SiteSpecValidator
             problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.Url)), "The port must be between 1 and 65535."));
         }
 
+        if (sso is { Managed: true, UsesOAuth2Proxy: true })
+        {
+            ValidateManagedSso(spec, sso, problems);
+        }
+
         string field = SsoField(nameof(SsoOptions.SkipPaths));
         string reserved = sso.Provider == SsoProvider.AuthentikOutpost ? "/outpost.goauthentik.io" : "/oauth2";
 
@@ -232,6 +237,34 @@ public static partial class SiteSpecValidator
         if (duplicate is not null)
         {
             problems.Add(new SpecProblem(field, $"\"{duplicate}\" is listed twice."));
+        }
+    }
+
+    /// <summary>What oauth2-proxy needs to start (its secrets are checked when the site is saved).</summary>
+    private static void ValidateManagedSso(SiteSpec spec, SsoOptions sso, List<SpecProblem> problems)
+    {
+        if (string.IsNullOrWhiteSpace(sso.ClientId))
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.ClientId)),
+                "Enter the client ID given by the identity provider."));
+        }
+
+        if (sso.Provider == SsoProvider.EntraId && string.IsNullOrWhiteSpace(sso.TenantId))
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.TenantId)), "Enter the tenant ID."));
+        }
+
+        if (sso.Provider is SsoProvider.Authentik or SsoProvider.Keycloak or SsoProvider.Oidc &&
+            !(Uri.TryCreate(sso.IssuerUrl, UriKind.Absolute, out Uri? issuer) && issuer.Scheme is "https" or "http"))
+        {
+            problems.Add(new SpecProblem(SsoField(nameof(SsoOptions.IssuerUrl)),
+                "Enter the issuer URL, for example https://auth.example.com/application/o/app/."));
+        }
+
+        if (OAuth2ProxyArguments.RedirectUrl(spec) is null)
+        {
+            problems.Add(new SpecProblem(nameof(SiteSpec.ServerNames),
+                "Single sign-on needs an exact domain name, to which the identity provider sends visitors back."));
         }
     }
 

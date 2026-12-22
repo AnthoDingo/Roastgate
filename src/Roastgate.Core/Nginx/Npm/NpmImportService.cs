@@ -100,7 +100,7 @@ public sealed class NpmImportService(
             candidate.Result.Spec!,
             reload: false,
             actor,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
 
         if (result.Succeeded && !candidate.Host.Enabled)

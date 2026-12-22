@@ -1,15 +1,25 @@
+using System.Text.Json.Serialization;
+
 namespace Roastgate.Core.Nginx.Generation;
 
 /// <summary>
 /// Single sign-on in front of a reverse proxy (see <see cref="SiteSpec.Sso"/>), with nginx's <c>auth_request</c>. nginx
-/// asks an authentication service that runs elsewhere: oauth2-proxy, or the Authentik outpost. Only
+/// asks an authentication service: an oauth2-proxy that Roastgate runs for the site, or the Authentik outpost. Only
 /// <see cref="Provider"/>, <see cref="Url"/>, <see cref="SkipPaths"/> and <see cref="PassUserHeaders"/> reach the nginx
-/// directives; the other values only fill the oauth2-proxy command line the wizard shows. The whole record is stored
-/// in clear in the generated file, so it never holds a secret.
+/// directives; the other values are for oauth2-proxy. The whole record is stored in clear in the generated file, so it
+/// never holds a secret (see <see cref="Sso.OAuth2ProxySecretStore"/>).
 /// </summary>
 public sealed record SsoOptions
 {
     public SsoProvider Provider { get; init; } = SsoProvider.None;
+
+    /// <summary>
+    /// Roastgate runs the oauth2-proxy at <see cref="Url"/>. False in files from before it did: theirs runs elsewhere.
+    /// </summary>
+    public bool Managed { get; init; }
+
+    [JsonIgnore]
+    public bool UsesOAuth2Proxy => Provider is not (SsoProvider.None or SsoProvider.AuthentikOutpost);
 
     /// <summary>Address of oauth2-proxy or of the Authentik outpost, for example http://127.0.0.1:4180 (no path).</summary>
     public string Url { get; init; } = string.Empty;

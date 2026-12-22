@@ -14,7 +14,9 @@ COPY src/ src/
 
 # No --no-restore on purpose: the layer above restored without wwwroot present, and publishing on top of that
 # silently drops the Blazor framework scripts (_framework/blazor.web.js), which leaves a page that never becomes interactive.
-RUN dotnet publish src/Roastgate.Web/Roastgate.Web.csproj -c Release -o /out \
+# VERSION is what the settings page shows. The workflow takes it from the git tag.
+ARG VERSION=dev
+RUN dotnet publish src/Roastgate.Web/Roastgate.Web.csproj -c Release -o /out -p:InformationalVersion="$VERSION" \
     && test -f /out/wwwroot/_framework/blazor.web.js
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
@@ -26,6 +28,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /usr/share/roastgate \
     && cp -a /etc/nginx /usr/share/roastgate/nginx-default
+
+# Roastgate runs one for each site with single sign-on (static binary, every platform of the image).
+COPY --from=quay.io/oauth2-proxy/oauth2-proxy:v7.15.6 /bin/oauth2-proxy /usr/local/bin/oauth2-proxy
 
 WORKDIR /app
 COPY --from=build /out .

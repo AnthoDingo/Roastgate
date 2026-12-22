@@ -23,6 +23,16 @@ jobs:
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
+        with:
+          # The whole history: the version is worked out from the tags.
+          fetch-depth: 0
+
+      # v1.2.1 -> 1.2.1. Between two tags, on dev or main: 1.2.1-3-gabc1234 (3 commits after 1.2.1).
+      - name: Compute the version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="$(git describe --tags --always --match 'v*')"; fi
+          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
 
       - name: Compute the image tags
         id: meta
@@ -56,6 +66,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

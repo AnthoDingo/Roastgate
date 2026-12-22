@@ -2,6 +2,7 @@ using Roastgate.Core.Hosting;
 using Roastgate.Core.Nginx.Modules;
 using Roastgate.Core.Nginx.Parsing;
 using Roastgate.Core.Settings;
+using Roastgate.Core.Sso;
 
 namespace Roastgate.Core.Nginx.Generation;
 
@@ -9,7 +10,8 @@ public sealed class SiteWizardService(
     IConfigStore store,
     AppSettingsService settingsService,
     NginxProbe nginxProbe,
-    ModuleDirectiveProbe moduleDirectiveProbe
+    ModuleDirectiveProbe moduleDirectiveProbe,
+    OAuth2ProxySecretStore secretStore
 ) : ISiteWizardService
 {
     private static readonly TimeSpan VersionCacheLifetime = TimeSpan.FromMinutes(5);
@@ -165,6 +167,7 @@ public sealed class SiteWizardService(
         SiteSpec spec,
         bool reload,
         string actor,
+        OAuth2ProxySecrets? secrets = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -178,7 +181,51 @@ public sealed class SiteWizardService(
             return new ConfigResult(false, message);
         }
 
-        return await store.SaveAsync(area, name, preview.Text, reload, actor, cancellationToken);
+        if (spec.Sso is not { Managed: true, UsesOAuth2Proxy: true })
+        {
+            return await store.SaveAsync(area, name, preview.Text, reload, actor, cancellationToken);
+        }
+
+        // The preview has a text, so the name is valid.
+        string fileName = ConfigNames.Normalize(area, name)!;
+        OAuth2ProxySecrets? stored = await secretStore.GetAsync(area, fileName, cancellationToken);
+        OAuth2ProxySecrets merged = new(
+            FirstFilled(secrets?.ClientSecret, stored?.ClientSecret) ?? string.Empty,
+            FirstFilled(secrets?.CookieSecret, stored?.CookieSecret) ?? OAuth2ProxySecrets.NewCookieSecret()
+        );
+
+        if (merged.ClientSecret.Length == 0)
+        {
+            return new ConfigResult(false, "Nothing was saved: enter the client secret in the SSO tab.");
+        }
+
+        if (merged.ClientSecret.Any(char.IsControl) || merged.CookieSecret.Any(char.IsControl))
+        {
+            return new ConfigResult(false, "Nothing was saved: a secret holds a control character.");
+        }
+
+        if (!OAuth2ProxySecrets.IsValidCookieSecret(merged.CookieSecret))
+        {
+            return new ConfigResult(false,
+                "Nothing was saved: the cookie secret must be 16, 24 or 32 bytes, raw or in URL-safe base64. Leave it empty to generate one.");
+        }
+
+        // Before the file: oauth2-proxy is (re)started as soon as the file changes.
+        await secretStore.SetAsync(area, fileName, merged, cancellationToken);
+
+        ConfigResult result = await store.SaveAsync(area, name, preview.Text, reload, actor, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            await secretStore.SetAsync(area, fileName, stored, CancellationToken.None);
+        }
+
+        return result;
+    }
+
+    private static string? FirstFilled(string? first, string? second)
+    {
+        return string.IsNullOrWhiteSpace(first) ? second : first.Trim();
     }
 
     public async Task<WizardFile?> LoadAsync(

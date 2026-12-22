@@ -6,6 +6,7 @@ using Roastgate.Core.Nginx;
 using Roastgate.Core.Nginx.Generation;
 using Roastgate.Core.Nginx.Modules;
 using Roastgate.Core.Settings;
+using Roastgate.Core.Sso;
 using Roastgate.Web.Services;
 
 namespace Roastgate.Web.Components.Wizard;
@@ -17,6 +18,8 @@ public partial class SiteWizardView
     [Inject] private ICertificateCatalog Catalog { get; set; } = null!;
     [Inject] private ICertificateService Certificates { get; set; } = null!;
     [Inject] private AppSettingsService SettingsService { get; set; } = null!;
+    [Inject] private OAuth2ProxyManager OAuth2Proxies { get; set; } = null!;
+    [Inject] private OAuth2ProxySecretStore Secrets { get; set; } = null!;
     [Inject] private CurrentUser User { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     [Inject] private ISnackbar Snackbar { get; set; } = null!;
@@ -45,6 +48,8 @@ public partial class SiteWizardView
     private bool _isBusy;
     private bool _reload = true;
     private bool _showValidation;
+    private bool _hasStoredSecrets;
+    private bool _externalOAuth2Proxy;
     private int _tab;
     private int _previewedTab = -1;
 
@@ -53,7 +58,7 @@ public partial class SiteWizardView
     /// <summary>The SSO tab only exists for reverse proxies, so the Preview tab moves with it.</summary>
     private int PreviewTab => _kind == SiteKind.ReverseProxy ? 5 : 4;
 
-    private string? OAuth2ProxyCommandText => OAuth2ProxyCommand.For(ToSpec());
+    private OAuth2ProxySecrets EnteredSecrets => new(_form.SsoClientSecret, _form.SsoCookieSecret);
 
     private IReadOnlyList<SpecProblem> Problems => SiteSpecValidator.Validate(ToSpec());
 
@@ -148,8 +153,15 @@ public partial class SiteWizardView
         }
 
         _kind = spec.Kind;
+        _hasStoredSecrets = !_isNew && await Secrets.GetAsync(Area, _fileName) is not null;
+        _externalOAuth2Proxy = spec.Sso is { UsesOAuth2Proxy: true, Managed: false };
 
         FromSpec(spec);
+
+        if (_kind == SiteKind.ReverseProxy && _form.SsoProxyUrl.Length == 0)
+        {
+            _form.SsoProxyUrl = await OAuth2Proxies.NewAddressAsync();
+        }
     }
 
     private void FromSpec(SiteSpec spec)
@@ -186,7 +198,8 @@ public partial class SiteWizardView
         if (spec.Sso is { } sso)
         {
             _form.SsoProvider = sso.Provider;
-            _form.SsoUrl = sso.Url;
+            _form.SsoUrl = sso.UsesOAuth2Proxy ? string.Empty : sso.Url;
+            _form.SsoProxyUrl = sso is { UsesOAuth2Proxy: true, Managed: true } ? sso.Url : string.Empty;
             _form.SsoTenantId = sso.TenantId ?? string.Empty;
             _form.SsoIssuerUrl = sso.IssuerUrl ?? string.Empty;
             _form.SsoClientId = sso.ClientId ?? string.Empty;
@@ -263,7 +276,8 @@ public partial class SiteWizardView
                 ? new SsoOptions
                 {
                     Provider = _form.SsoProvider,
-                    Url = _form.SsoUrl.Trim(),
+                    Managed = _form.SsoProvider != SsoProvider.AuthentikOutpost,
+                    Url = _form.SsoProvider == SsoProvider.AuthentikOutpost ? _form.SsoUrl.Trim() : _form.SsoProxyUrl,
                     TenantId = NullIfBlank(_form.SsoTenantId),
                     IssuerUrl = NullIfBlank(_form.SsoIssuerUrl),
                     ClientId = NullIfBlank(_form.SsoClientId),
@@ -396,7 +410,7 @@ public partial class SiteWizardView
                     ServeAcmeChallenge = true,
                 };
 
-                ConfigResult saved = await Wizard.SaveAsync(Area, name, httpOnly, reload: true, actor);
+                ConfigResult saved = await Wizard.SaveAsync(Area, name, httpOnly, reload: true, actor, EnteredSecrets);
 
                 if (!saved.Succeeded)
                 {
@@ -476,7 +490,7 @@ public partial class SiteWizardView
         {
             string actor = await User.GetNameAsync();
 
-            ConfigResult result = await Wizard.SaveAsync(Area, name, ToSpec(), _reload, actor);
+            ConfigResult result = await Wizard.SaveAsync(Area, name, ToSpec(), _reload, actor, EnteredSecrets);
 
             _result = Snackbar.ToastSuccess(result, ConfigNames.Normalize(Area, name) ?? name);
 
@@ -494,6 +508,10 @@ public partial class SiteWizardView
 
             _status = MetadataStatus.Intact;
             _fileName = normalized;
+            _form.SsoClientSecret = string.Empty;
+            _form.SsoCookieSecret = string.Empty;
+            _hasStoredSecrets = await Secrets.GetAsync(Area, normalized) is not null;
+            _externalOAuth2Proxy = false;
 
             if (_isNew)
             {
@@ -552,6 +570,9 @@ public partial class SiteWizardView
         public string FancyIndexIgnore { get; set; } = string.Empty;
         public SsoProvider SsoProvider { get; set; } = SsoProvider.None;
         public string SsoUrl { get; set; } = string.Empty;
+        public string SsoProxyUrl { get; set; } = string.Empty;
+        public string SsoClientSecret { get; set; } = string.Empty;
+        public string SsoCookieSecret { get; set; } = string.Empty;
         public string SsoTenantId { get; set; } = string.Empty;
         public string SsoIssuerUrl { get; set; } = string.Empty;
         public string SsoClientId { get; set; } = string.Empty;

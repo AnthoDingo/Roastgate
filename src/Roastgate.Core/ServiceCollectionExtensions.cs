@@ -19,6 +19,8 @@ using Roastgate.Core.Nginx.Whitelists;
 using Roastgate.Core.Security;
 using Roastgate.Core.Settings;
 using Roastgate.Core.Setup;
+using Roastgate.Core.Sso;
+using Roastgate.Core.Updates;
 
 namespace Roastgate.Core;
 
@@ -63,6 +65,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IManagedConfigReader, ManagedConfigReader>();
         services.AddSingleton<IWhitelistUsageScanner, WhitelistUsageScanner>();
         services.AddSingleton<IWhitelistService, WhitelistService>();
+        services.AddSingleton<OAuth2ProxySecretStore>();
+        services.AddSingleton<OAuth2ProxyManager>();
         services.AddSingleton<ISiteWizardService, SiteWizardService>();
         services.AddSingleton<NpmImportService>();
         services.AddSingleton<ICertificateCatalog, CertificateCatalog>();
@@ -77,6 +81,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<GeoIpUpdater>();
         services.AddSingleton<AccessLogReader>();
         services.AddSingleton<TrafficMap>();
+        services.AddSingleton(provider => new UpdateChecker(
+            new HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+            provider.GetRequiredService<TimeProvider>()
+        ));
 
         return services;
     }

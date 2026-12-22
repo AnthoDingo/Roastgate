@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Roastgate.Core;
@@ -37,7 +36,6 @@ public partial class SettingsView
     private string _newPassword = string.Empty;
     private string _confirmation = string.Empty;
     private string _username = string.Empty;
-    private string _version = string.Empty;
     private bool _isChecking;
     private bool _isChangingPassword;
 
@@ -51,9 +49,6 @@ public partial class SettingsView
         _acmeEmail = _original.AcmeEmail;
         _certbotMode = _original.CertbotMode;
         _username = await User.GetNameAsync();
-        _version = typeof(SettingsView).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion.Split('+')[0] ?? "unknown";
     }
 
     private AppSettings Current()
